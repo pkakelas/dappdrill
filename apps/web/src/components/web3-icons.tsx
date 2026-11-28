@@ -1,8 +1,8 @@
-import { type ChainInfo, type WalletProfileId } from "@dappdrill/core";
+import { WALLET_NAME, WalletProfileId, type ChainInfo, type WalletId } from "@dappdrill/core";
 import { Network } from "lucide-react";
 import { cx } from "@/components/ui";
 
-// Logos in public/icons come from web3icons (MIT).
+// Logos in public/icons come from web3icons (MIT), all but builtin.svg, which is our own wallet's.
 const LOGO = "size-[18px] shrink-0";
 
 const CHAIN_LOGOS: Record<number, string> = {
@@ -18,12 +18,11 @@ const CHAIN_LOGOS: Record<number, string> = {
   11155420: "optimism",
 };
 
-export const WALLET_NAME: Record<WalletProfileId, string> = { metamask: "MetaMask", rabby: "Rabby", coinbase: "Coinbase Wallet", trust: "Trust Wallet" };
-/** The wallets a form offers, in the order it lists them. */
-export const WALLETS = (Object.entries(WALLET_NAME) as [WalletProfileId, string][]).map(([id, name]) => ({ id, name }));
+/** The wallet brands a form offers, in the order it lists them. */
+export const WALLETS = WalletProfileId.options.map((id) => ({ id, name: WALLET_NAME[id] }));
 
 /** A logo is decoration: its name is written beside it. */
-export function WalletIcon({ wallet, className }: { wallet: WalletProfileId; className?: string }) {
+export function WalletIcon({ wallet, className }: { wallet: WalletId; className?: string }) {
   return <img src={`/icons/${wallet}.svg`} alt="" className={cx(LOGO, className)} />;
 }
 

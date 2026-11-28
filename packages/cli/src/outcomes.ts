@@ -1,7 +1,16 @@
-import { VERDICT_LABEL, type SigningReview, type TestResult } from "@dappdrill/core";
+import { DEFAULT_WALLET, VERDICT_LABEL, WALLET_NAME, walletOf, type SigningReview, type Test, type TestResult } from "@dappdrill/core";
 
 /** Under a test that stopped on a line that isn't code, or whose code stopped working. A run uses no model, so it can't go on. */
 export const NEEDS_REPAIR = "Needs repairing: run dappdrill repair.";
+
+/**
+ * A test as the reports name it: with the wallet it ran with when that isn't the default one, since a test and
+ * its copy for another wallet share a name.
+ */
+export function labelOf(test: Pick<Test, "name" | "wallet">, result?: Pick<TestResult, "wallet">): string {
+  const wallet = result?.wallet?.id ?? walletOf(test);
+  return wallet === DEFAULT_WALLET ? test.name : `${test.name} (${WALLET_NAME[wallet]})`;
+}
 
 /** Why a test didn't pass, with what to do about it when it needs repairing. */
 export function whyNot(r: TestResult): string {

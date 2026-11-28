@@ -40,13 +40,13 @@ const tests = () =>
     ],
   });
 
-const run = async (file = tests(), more: object = {}) => {
+const run = async (file = tests(), more: object = {}, junit = false) => {
   const out = await mkdtemp(join(tmpdir(), "dappdrill-"));
-  const flags = { out, chain: [], fund: [], initScript: [], header: [], storage: [], respond: [], ...more };
+  const flags = { out, chain: [], fund: [], initScript: [], header: [], storage: [], respond: [], ...(junit ? { junit: join(out, "junit.xml") } : {}), ...more };
   const log = vi.mocked(console.log);
   log.mockClear();
   const code = await runTests(file, { url: "https://app.example" } as never, flags, "tests/app.json");
-  return { code, file, said: log.mock.calls.map((c) => String(c[0])), summary: await readFile(join(out, "summary.md"), "utf8"), results: JSON.parse(await readFile(join(out, "results.json"), "utf8")) as TestResult[] };
+  return { code, file, said: log.mock.calls.map((c) => String(c[0])), summary: await readFile(join(out, "summary.md"), "utf8"), junit: junit ? await readFile(join(out, "junit.xml"), "utf8") : "", results: JSON.parse(await readFile(join(out, "results.json"), "utf8")) as TestResult[] };
 };
 
 beforeEach(() => {
@@ -92,5 +92,29 @@ describe("runTests", () => {
     expect(said).toContain("      Needs repairing: run dappdrill repair.");
     expect(said.at(-1)).toBe("Repair what needs it with: dappdrill repair tests/app.json");
     expect(summary).toContain("- **Withdraw**: Couldn't verify. Line 1 isn't code yet. Needs repairing: run dappdrill repair.");
+  });
+});
+
+describe("a test of another wallet", () => {
+  const copied = () => {
+    const file = tests();
+    file.tests.push({ ...file.tests[0]!, id: "test_3", wallet: "rabby" });
+    return file;
+  };
+
+  it("is told apart from its original by the wallet, in every report", async () => {
+    const { said, summary, junit, results } = await run(copied(), {}, true);
+    expect(results.map((r) => r.wallet?.id)).toEqual([undefined, undefined, "rabby"]);
+    expect(said.some((line) => line.includes("✓ Deposit (Rabby)"))).toBe(true);
+    expect(summary).toContain("- Deposit (Rabby)");
+    expect(junit).toContain('name="Deposit (Rabby)"');
+    expect(junit).toContain('name="Deposit"');
+  });
+
+  it("is every test with --wallet, and a wallet there is none of is a usage error", async () => {
+    const { results, summary } = await run(tests(), { wallet: "coinbase" });
+    expect(results.map((r) => r.wallet?.id)).toEqual(["coinbase", "coinbase"]);
+    expect(summary).toContain("- Withdraw (Coinbase Wallet)");
+    await expect(run(tests(), { wallet: "phantom" })).rejects.toThrow(/Bad --wallet "phantom": expected one of builtin/);
   });
 });

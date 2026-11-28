@@ -1,5 +1,5 @@
-import { chainInfo, chainName, formatUnitsPlain, type ChainConfig } from "@dappdrill/core";
-import { accountOf, appTests, db, latestRuns, makes, recentOutcomes, settledRuns } from "@dappdrill/db";
+import { chainInfo, chainName, DEFAULT_WALLET, formatUnitsPlain, WALLET_NAME, WalletId, type ChainConfig } from "@dappdrill/core";
+import { accountOf, appTests, db, latestRuns, makes, recentOutcomes, rowWallet, settledRuns } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -15,11 +15,12 @@ import { Need, NeedsYou } from "@/components/tests/needs-you";
 import { RepairButton } from "@/components/tests/repair-button";
 import { Start } from "@/components/tests/start";
 import { readTest } from "@/components/tests/status";
-import { makingItem, standsAs, STANDS_ORDER, testItem } from "@/components/tests/test-item";
+import { familyWallets, makingItem, standsAs, STANDS_ORDER, testItem } from "@/components/tests/test-item";
 import { TestList } from "@/components/tests/test-list";
+import { WalletTabs } from "@/components/tests/wallet-tabs";
 import { MakeWork, RepairWork, type RepairRow } from "@/components/tests/working";
 import { OUR_SIDE, plainError, plural, timeAgo } from "@/lib/format";
-import { isCode } from "@/lib/lines";
+import { startUnwritten } from "@/lib/lines";
 import { can } from "@/lib/permissions";
 import { readBalance } from "@/lib/rpc";
 import { readSite } from "@/lib/site";
@@ -45,8 +46,9 @@ function workingOn({ goal, state }: Pick<typeof makes.$inferSelect, "goal" | "st
   return `Generating, ${state.goals.filter((g) => g.status === "kept" || g.status === "not-kept").length} of ${state.goals.length} done`;
 }
 
-export default async function AppPage({ params }: { params: Promise<{ appId: string }> }) {
+export default async function AppPage({ params, searchParams }: { params: Promise<{ appId: string }>; searchParams: Promise<{ wallet?: string }> }) {
   const { appId } = await params;
+  const { wallet: asked } = await searchParams;
   const { app, user, role } = await requireApp(appId);
   const [rows, tests] = await Promise.all([db().select().from(makes).where(eq(makes.appId, appId)).orderBy(desc(makes.createdAt)).limit(20), appTests(db(), appId)]);
   // A repair is kept beside the makes, and shown where a make is.
@@ -77,6 +79,14 @@ export default async function AppPage({ params }: { params: Promise<{ appId: str
   const broken = tests.filter((t) => stands.get(t.id) === "repair").length;
   const lastRun = [...settled.values()].reduce<Date | undefined>((at, r) => (r.finishedAt && (!at || r.finishedAt > at) ? r.finishedAt : at), undefined);
   const listed = [...tests].sort((a, b) => Number(ready.has(b.id)) - Number(ready.has(a.id)) || STANDS_ORDER.indexOf(stands.get(a.id)!) - STANDS_ORDER.indexOf(stands.get(b.id)!));
+  const families = familyWallets(tests);
+  const items = listed.map((t) => testItem({ test: t, read: reads.get(t.id)!, stands: stands.get(t.id)!, settled: settled.get(t.id), latest: latest.get(t.id), recent: outcomes.get(t.id) ?? [], fresh: fresh.has(t.id), has: families.get(t.variantOf ?? t.id)! }));
+  // Once a test runs with another wallet, each wallet's tests are a tab of their own, the default wallet's first; until then the list is one.
+  const wallets = WalletId.options.filter((w) => tests.some((t) => rowWallet(t) === w));
+  const tab = wallets.some((w) => w !== DEFAULT_WALLET) ? (wallets.find((w) => w === asked) ?? wallets[0]) : undefined;
+  const inTab = tab ? items.filter((t) => t.wallet === tab) : items;
+  // Tests are generated with the default wallet, so that is the tab they are added and generated in.
+  const here = !tab || tab === DEFAULT_WALLET;
 
   // Runs spend what the app's own account holds, so the owner should see which it is and what is left on it.
   // The chains a run starts with: the ones the owner named and those the app asked the wallet for, or all it was seen to use.
@@ -98,8 +108,13 @@ export default async function AppPage({ params }: { params: Promise<{ appId: str
   // The site's bot check turned us away, which is not the same as an app with nothing to test: the engine says so with this word.
   const botCheck = stopped && make.status === "done" ? /^Blocked: (.+)$/s.exec(make.state.why ?? "")?.[1] : undefined;
   // What a run can't do as it is. We repair these ourselves after a run; what is left here is what that couldn't.
-  const startUnwritten = ![...(app.suite.setup?.steps ?? []), ...(accountOf(app) === "kept" ? (app.suite.reset?.steps ?? []) : [])].every(isCode);
-  const toRepair = !busy && tests.length > 0 && (broken > 0 || startUnwritten);
+  // A wallet's start isn't code: its tests can't run, unless they are running now and the repair comes after them.
+  const kept = accountOf(app) === "kept";
+  const startless = wallets.filter((w) => startUnwritten(app.suite, w, kept) && !tests.some((t) => rowWallet(t) === w && reads.get(t.id)!.active));
+  // Every test starts with the default wallet's setup, but for a wallet with one of its own.
+  const everyTest = startless.includes(DEFAULT_WALLET) || wallets.length === 1;
+  const startNames = startless.map((w) => WALLET_NAME[w]).join(" and ");
+  const toRepair = !busy && tests.length > 0 && (broken > 0 || startless.length > 0);
   const [lastRepair] = repairs;
   const notRepaired = toRepair && lastRepair ? lastRepair.state.repair.tests.filter((t) => t.status === "not-repaired" && stands.get(t.testId) === "repair") : [];
   // What the tests generated since the app was last explored left without a test, until each is tried again or dismissed.
@@ -141,7 +156,7 @@ export default async function AppPage({ params }: { params: Promise<{ appId: str
           chains={used.map((c) => c.id)}
           chainUnseen={chainUnseen}
           account={account}
-          action={(tests.length > 0 || (make && !halted)) && <AppActions appId={appId} appUrl={app.url} tests={tests.length} running={activeIds.length > 0} making={Boolean(making)} canMake={manage} />}
+          action={(tests.length > 0 || (make && !halted)) && <AppActions appId={appId} appUrl={app.url} tests={tests.length} families={[...families.values()]} running={activeIds.length > 0} making={Boolean(making)} canMake={manage} />}
         />
 
         {whole && <MakeWork appUrl={app.url} make={whole} next={next} first={first} email={whole.requestedBy === user.id ? user.email : undefined} />}
@@ -198,7 +213,7 @@ export default async function AppPage({ params }: { params: Promise<{ appId: str
 
             {toRepair && (
               <Need
-                title={broken > 0 ? `${plural(broken, "test")} can't run until ${broken === 1 ? "it is" : "they're"} repaired` : "No test can run until the setup is repaired"}
+                title={broken > 0 ? `${plural(broken, "test")} can't run until ${broken === 1 ? "it is" : "they're"} repaired` : everyTest ? "No test can run until the setup is repaired" : `Tests with ${startNames} can't run until their setup is repaired`}
                 actions={<RepairButton appId={appId} label="Repair" />}
                 below={
                   notRepaired.length > 0 && (
@@ -216,7 +231,7 @@ export default async function AppPage({ params }: { params: Promise<{ appId: str
                 }
               >
                 <p>
-                  {broken > 0 ? "Your app changed, or a step was edited, so a recorded step no longer fits the page." : "A step every test starts with isn't recorded yet."} A repair does the steps in the browser again, records them, and runs the
+                  {broken > 0 ? "Your app changed, or a step was edited, so a recorded step no longer fits the page." : everyTest ? "A step every test starts with isn't recorded yet." : `A step the tests with ${startNames} start with isn't recorded yet.`} A repair does the steps in the browser again, records them, and runs the
                   tests once.{notRepaired.length > 0 && " The last repair couldn't fix these:"}
                 </p>
               </Need>
@@ -234,14 +249,16 @@ export default async function AppPage({ params }: { params: Promise<{ appId: str
 
         {tests.length > 0 || (make && !whole) ? (
           <TestList
+            key={tab}
             appId={appId}
             appUrl={app.url}
-            items={listed.map((t) => testItem({ test: t, read: reads.get(t.id)!, stands: stands.get(t.id)!, settled: settled.get(t.id), latest: latest.get(t.id), recent: outcomes.get(t.id) ?? [], fresh: fresh.has(t.id) }))}
-            making={adding.map(makingItem)}
+            items={inTab}
+            making={here ? adding.map(makingItem) : []}
             now={Date.now()}
             lastRun={lastRun && timeAgo(lastRun)}
-            fresh={fresh.size}
-            add={<AddTest appId={appId} starts={startChoices(app)} groups={[...new Set(tests.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b))} box />}
+            fresh={here ? fresh.size : 0}
+            add={here && <AddTest appId={appId} starts={startChoices(app)} groups={[...new Set(tests.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b))} box />}
+            tabs={tab && <WalletTabs appId={appId} on={tab} tabs={wallets.map((w) => ({ wallet: w, tests: items.filter((t) => t.wallet === w).map(({ id, stands, now }) => ({ id, stands, now })) }))} />}
           />
         ) : (
           !make && <Start appId={appId} url={app.url} site={(await readSite(app.url)) ?? { url: app.url, framable: false }} wallet={app.settings.wallets[0]} chainId={chain?.id} canMake={manage} starts={startChoices(app)} />

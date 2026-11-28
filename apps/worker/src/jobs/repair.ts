@@ -1,6 +1,6 @@
 import path from "node:path";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
-import { noteDone, sentence, type Action, type DrillEventSink, type Test, type TestResult } from "@dappdrill/core";
+import { DEFAULT_WALLET, noteDone, sentence, startOf, withStart, type Action, type DrillEventSink, type Start, type Suite, type Test, type TestResult, type WalletId } from "@dappdrill/core";
 import { appTests, makes, queueRepair, queueRuns, repairAsk, testOf, testRuns, tests, touched, updateApp, type Db, type RepairState } from "@dappdrill/db";
 import type { Engine } from "@dappdrill/engine/fake";
 import type { PgBoss } from "pg-boss";
@@ -106,7 +106,9 @@ async function repair(db: Db, engine: Engine, app: AppRow, row: RepairRow, asked
   // The engine doesn't wait for a test to be saved, so the repair does before it says how each ended.
   const keeping: Promise<void>[] = [];
   try {
-    const suite = appSuite(app, await appTests(db, app.id));
+    // Only the tests it repairs or runs afterwards: the setups it records are those of their wallets.
+    const mine = new Set([...repair.tests.map((t) => t.testId), ...repair.then]);
+    const suite = appSuite(app, (await appTests(db, app.id)).filter((t) => mine.has(t.id)));
     const was = new Map(suite.tests.map((t) => [t.id, t]));
     const done = await engine.repairSuite({ target: await buildTarget(db, app, "tests"), suite, artifactsDir: dir, signal, testIds: repair.tests.map((t) => t.testId) }, sink, {
       say: (text) => {
@@ -136,6 +138,9 @@ async function repair(db: Db, engine: Engine, app: AppRow, row: RepairRow, asked
     costUsd = Math.max(costUsd, done.costUsd);
     repair.setup = await keepPart(db, app.id, "setup", suite.setup, done.setup);
     repair.reset = await keepPart(db, app.id, "reset", suite.reset, done.reset);
+    const wallets: WalletId[] = [];
+    for (const [wallet, start] of Object.entries(done.wallets ?? {}) as [WalletId, Start][]) if (wallet !== DEFAULT_WALLET && (await keepWallet(db, app.id, wallet, suite, start))) wallets.push(wallet);
+    if (wallets.length > 0) repair.wallets = wallets;
   } catch (e) {
     end = stop.signal.aborted ? "stopped" : "failed";
     error = stop.signal.aborted ? undefined : shutdown.aborted ? "The worker shut down while the tests were being repaired." : errorMessage(e);
@@ -173,15 +178,33 @@ async function keepRepaired(db: Db, ran: Test, repaired: Test): Promise<boolean>
   });
 }
 
+const words = (part?: Part) => JSON.stringify(part?.steps.map(sentence));
+
 /** The repaired setup or reset in place of the app's, unless the owner changed its lines meanwhile. Says whether it was written. */
 async function keepPart(db: Db, appId: string, which: "setup" | "reset", ran: Part | undefined, repaired: Part | undefined): Promise<boolean> {
   if (!repaired) return false;
-  const words = (part?: Part) => JSON.stringify(part?.steps.map(sentence));
   let written = false;
   await updateApp(db, appId, ({ suite }) => {
     if (words(suite[which]) !== words(ran)) return undefined;
     written = true;
     return { suite: which === "setup" ? { ...suite, setup: repaired } : { ...suite, reset: repaired } };
+  });
+  return written;
+}
+
+/**
+ * What was recorded for another wallet than the default, kept under that wallet: the default's setup is never
+ * written by it. Each part is left as it is when the owner changed its lines meanwhile. Says whether any was written.
+ */
+async function keepWallet(db: Db, appId: string, wallet: WalletId, ran: Suite, repaired: Start): Promise<boolean> {
+  const before = startOf(ran, wallet);
+  let written = false;
+  await updateApp(db, appId, ({ suite }) => {
+    const now = startOf(suite, wallet);
+    const keep = (["setup", "reset"] as const).filter((which) => repaired[which] && words(now[which]) === words(before[which]));
+    if (keep.length === 0) return undefined;
+    written = true;
+    return { suite: withStart(suite, wallet, Object.fromEntries(keep.map((which) => [which, repaired[which]]))) };
   });
   return written;
 }

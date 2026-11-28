@@ -1,5 +1,6 @@
-import type { Action, ChainConfig, Check, DrillTarget, Fault, FixedResponse, Fund, MakeState, Outcome, RunValue, SuiteSettings, TestResult, WalletProfileId } from "@dappdrill/core";
+import type { Action, ChainConfig, Check, DrillTarget, Fault, FixedResponse, Fund, MakeState, Outcome, RunValue, SuiteSettings, TestResult, WalletId, WalletProfileId } from "@dappdrill/core";
 import {
+  type AnyPgColumn,
   boolean,
   index,
   integer,
@@ -129,6 +130,8 @@ export interface RepairState {
   /** The setup or the reset was recorded again. */
   setup?: boolean;
   reset?: boolean;
+  /** The other wallets whose own setup or reset was recorded again. */
+  wallets?: WalletId[];
   tests: { testId: string; name: string; status: "waiting" | "repairing" | "repaired" | "not-repaired"; why?: string }[];
   /** The tests to run once it is done: those repaired, and those that only waited on the setup or the reset. */
   then: string[];
@@ -187,10 +190,17 @@ export const tests = pgTable(
     /** What the test's new account starts with. Null: what the app sends every new account. */
     fund: jsonb("fund").$type<Fund[]>(),
     position: integer("position").notNull().default(0),
+    /** The wallet it runs with. Null: the default one, DappDrill's own. */
+    wallet: text("wallet").$type<WalletId>(),
+    /**
+     * The test this one is a copy of, to run with another wallet. A copy is never copied: a copy of a copy is one
+     * more of the original's. The copy stays when the original is deleted.
+     */
+    variantOf: text("variant_of").references((): AnyPgColumn => tests.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("tests_app_idx").on(t.appId)],
+  (t) => [index("tests_app_idx").on(t.appId), uniqueIndex("tests_variant_wallet_idx").on(t.variantOf, t.wallet)],
 );
 
 /** "make": the run that proved a test when it was made. "repair": the run of the tests a repair wrote again. */

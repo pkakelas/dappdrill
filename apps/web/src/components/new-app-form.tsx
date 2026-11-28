@@ -5,20 +5,20 @@ import { ArrowRight, Check, Clock, Globe } from "lucide-react";
 import { startTransition, useActionState, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { createAppAction } from "@/actions/apps";
 import { AccountField } from "@/components/account-field";
+import { LISTED_AS, ListedAsSelect } from "@/components/listed-as";
 import { HINT_FIELD, HintRows, useHints } from "@/components/app-hints";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { SitePreview, useSite } from "@/components/site-preview";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { WALLETS, WalletIcon } from "@/components/web3-icons";
+import { WalletIcon } from "@/components/web3-icons";
 import type { ActionResult } from "@/lib/action-result";
+import { LISTED_FIRST } from "@/lib/wallets";
 import { CHAINS } from "@/lib/chains";
 import { cn } from "@/lib/utils";
 
-const DEFAULT_WALLET: WalletProfileId = "metamask";
 const WIDE = "(min-width: 64rem)";
 const MOTION = "duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
 
@@ -38,7 +38,7 @@ function useWide(): boolean {
 export function NewAppForm({ orgId, children }: { orgId: string; children: ReactNode }) {
   const [state, act, pending] = useActionState<ActionResult, FormData>(createAppAction, undefined);
   const [url, setUrl] = useState("");
-  const [wallet, setWallet] = useState<WalletProfileId>(DEFAULT_WALLET);
+  const [wallet, setWallet] = useState<WalletProfileId>(LISTED_FIRST);
   const answers = useHints();
   const { site, open, looking, missed } = useSite(url);
   const wide = useWide();
@@ -113,23 +113,8 @@ export function NewAppForm({ orgId, children }: { orgId: string; children: React
               )}
 
               <Field>
-                <FieldLabel htmlFor="wallet">Wallet</FieldLabel>
-                <Select name="wallet" value={wallet} onValueChange={(value) => setWallet(value as WalletProfileId)}>
-                  <SelectTrigger id="wallet" className="w-full data-[size=default]:h-11">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent position="popper">
-                    <SelectGroup>
-                      <SelectLabel className="max-w-60">Your app sees this one first. You can test others later.</SelectLabel>
-                      {WALLETS.map((option) => (
-                        <SelectItem key={option.id} value={option.id}>
-                          <WalletIcon wallet={option.id} />
-                          {option.name}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+                <FieldLabel htmlFor="wallet">{LISTED_AS}</FieldLabel>
+                <ListedAsSelect id="wallet" value={wallet} onChange={setWallet} label="The name our wallet goes by in your app. You can test with other wallets later." />
                 <FieldDescription>We find the chains your app uses as we explore it.</FieldDescription>
               </Field>
             </CardContent>

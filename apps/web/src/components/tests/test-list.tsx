@@ -14,10 +14,10 @@ import type { MakingItem, Stands, TestItem } from "./test-item";
 import { MakingRow } from "./test-making";
 import { TestRow } from "./test-row";
 
-type Kind = Stands | "running";
+export type Kind = Stands | "running";
 
 /** The ways a test stands, what needs a look first: its dot, its colour, and how a count of them reads. */
-const KINDS: { kind: Kind; dot?: string; tone?: string; words: (n: number) => string }[] = [
+export const KINDS: { kind: Kind; dot?: string; tone?: string; words: (n: number) => string }[] = [
   { kind: "bug", dot: "bg-bad-mid", tone: "text-bad", words: (n) => `${plural(n, "bug")} found` },
   { kind: "failed", dot: "bg-bad-mid", tone: "text-bad", words: (n) => `${n} failed` },
   { kind: "repair", dot: "bg-warn-bar", tone: "text-warn", words: (n) => `${n} ${n === 1 ? "needs" : "need"} repair` },
@@ -30,7 +30,7 @@ const KINDS: { kind: Kind; dot?: string; tone?: string; words: (n: number) => st
 /** From this many tests on, the list can be searched. */
 const SEARCH_FROM = 8;
 
-const is = (item: TestItem, kind: Kind) => (kind === "running" ? Boolean(item.now) : item.stands === kind);
+export const is = (item: Pick<TestItem, "stands" | "now">, kind: Kind) => (kind === "running" ? Boolean(item.now) : item.stands === kind);
 
 /** The ways a test stands that someone should look at. */
 const LOOK: Kind[] = ["bug", "failed", "repair", "unverified"];
@@ -39,8 +39,9 @@ const LOOK: Kind[] = ["bug", "failed", "repair", "unverified"];
  * The app's tests: how they stand as filters to press, then one card with the line that adds a test, the tests
  * being generated, and each test on a line that opens in place. Once a test names a group, the tests are listed
  * under their groups' headings, which open and close. Picking tests brings up what can be done to several at once.
+ * Once tests run with other wallets, `tabs` is the row of wallets above, and `items` the tests of the one picked.
  */
-export function TestList({ appId, appUrl, items, making = [], now, lastRun, fresh, add }: { appId: string; appUrl: string; items: TestItem[]; making?: MakingItem[]; now: number; lastRun?: string; fresh: number; add: ReactNode }) {
+export function TestList({ appId, appUrl, items, making = [], now, lastRun, fresh, add, tabs }: { appId: string; appUrl: string; items: TestItem[]; making?: MakingItem[]; now: number; lastRun?: string; fresh: number; add?: ReactNode; tabs?: ReactNode }) {
   const [filter, setFilter] = useState<Kind>();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
@@ -115,6 +116,8 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
         )}
       </div>
 
+      {tabs}
+
       {items.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {kinds.length === 1 ? (
@@ -165,7 +168,7 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
 
       {/* One card: the line that adds a test, the tests being generated, then the tests, under their groups when they name any. */}
       <div className="divide-y overflow-clip rounded-xl border bg-card shadow-xs">
-        <div className="p-1.5">{add}</div>
+        {add && <div className="p-1.5">{add}</div>}
         {coming.length > 0 && (
           <ul className="divide-y">
             {coming.map((item) => (
@@ -231,7 +234,7 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
   );
 }
 
-function Dot({ kind }: { kind: { kind: Kind; dot?: string } }) {
+export function Dot({ kind }: { kind: { kind: Kind; dot?: string } }) {
   return kind.kind === "running" ? <LiveDot /> : <span aria-hidden="true" className={cx("size-2 rounded-full", kind.dot)} />;
 }
 

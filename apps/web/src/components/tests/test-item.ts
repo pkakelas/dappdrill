@@ -1,5 +1,5 @@
-import { formatDuration, type Done } from "@dappdrill/core";
-import type { makes, RunStatus, TestRow, TestRunRow } from "@dappdrill/db";
+import { formatDuration, type Done, type WalletId } from "@dappdrill/core";
+import { rowWallet, type makes, type RunStatus, type TestRow, type TestRunRow } from "@dappdrill/db";
 import { artifactUrl } from "@/lib/artifacts";
 import { tidy, timeAgo } from "@/lib/format";
 import { unwritten } from "@/lib/lines";
@@ -43,6 +43,12 @@ export interface TestItem {
   goal: string;
   /** The heading it is listed under with the tests like it. */
   group?: string;
+  /** The wallet it runs with. */
+  wallet: WalletId;
+  /** The test it is a copy of, and its copies: the test with each wallet, by the id of the one they were copied from. */
+  family: string;
+  /** The wallets the test and its copies run with, so it isn't copied for one twice. */
+  has: WalletId[];
   stands: Stands;
   mark: TestState;
   /** How it stands in a few words, when its mark and its time don't say it all: nothing for a test that passed. */
@@ -82,8 +88,11 @@ function history(read: TestRead, recent: RunStatus[]): { text: string; tone?: st
   return { text: `Passed ${passed} of the last ${last.length}`, tone: read.settled === "passed" ? "text-warn" : undefined };
 }
 
-/** `settled` is the result its status reads from, `latest` its newest run, `recent` how its last finished runs went, newest first. */
-export function testItem({ test, read, stands, settled, latest, recent, fresh }: { test: TestRow; read: TestRead; stands: Stands; settled?: TestRunRow; latest?: TestRunRow; recent: RunStatus[]; fresh: boolean }): TestItem {
+/**
+ * `settled` is the result its status reads from, `latest` its newest run, `recent` how its last finished runs went,
+ * newest first. `has` is the wallets of its family: itself, its original and their copies.
+ */
+export function testItem({ test, read, stands, settled, latest, recent, fresh, has }: { test: TestRow; read: TestRead; stands: Stands; settled?: TestRunRow; latest?: TestRunRow; recent: RunStatus[]; fresh: boolean; has: WalletId[] }): TestItem {
   const run = settled ?? latest;
   // The lines follow a run that is on, and otherwise say how the last result went.
   const running = latest?.status === "running";
@@ -113,6 +122,9 @@ export function testItem({ test, read, stands, settled, latest, recent, fresh }:
     name: tidy(test.name),
     goal: tidy(test.goal),
     group: test.group ?? undefined,
+    wallet: rowWallet(test),
+    family: test.variantOf ?? test.id,
+    has,
     stands,
     mark: read.mark,
     label: words?.text,
@@ -136,6 +148,16 @@ export function testItem({ test, read, stands, settled, latest, recent, fresh }:
     video: running ? null : url(result?.video),
     poster: url(result?.steps.findLast((s) => s.screenshot)?.screenshot),
   };
+}
+
+/** The wallets each family of tests runs with, by the id of the test the others were copied from. */
+export function familyWallets(tests: Pick<TestRow, "id" | "variantOf" | "wallet">[]): Map<string, WalletId[]> {
+  const families = new Map<string, WalletId[]>();
+  for (const t of tests) {
+    const family = t.variantOf ?? t.id;
+    families.set(family, [...(families.get(family) ?? []), rowWallet(t)]);
+  }
+  return families;
 }
 
 /** A test being generated, as the app's list draws it in the place the test will take: what was asked for and what is going on. */

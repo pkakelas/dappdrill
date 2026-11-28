@@ -233,7 +233,10 @@ export function RepairWork({ appId, appUrl, repair: row }: { appId: string; appU
   return (
     <Working label="Repairing tests" appUrl={appUrl} row={row} frame={state.frame} doing={queued ? "Waiting for a browser…" : latest ? saidShort(latest) : `${headline}…`} status={queued ? "Queued" : "Repairing tests"} headline={headline}>
       <p className="text-sm text-pretty text-muted-foreground">
-        {state.repair.afterBatch ? "The app changed under a run, so the steps that no longer fit are being recorded again." : "We do each step that can't run in the browser and record it again."} The repaired tests are run once afterwards.
+        {/* With no test of its own to repair it records a setup: one that changed, or one a wallet has never had recorded. */}
+        {tests.length === 0
+          ? `${state.repair.afterBatch ? "A run stopped at the setup, so it is being recorded again." : "We do the setup in the browser and record it again."} The tests that waited on it are run once afterwards.`
+          : `${state.repair.afterBatch ? "The app changed under a run, so the steps that no longer fit are being recorded again." : "We do each step that can't run in the browser and record it again."} The repaired tests are run once afterwards.`}
       </p>
       {current && (
         <Now label="Now">
