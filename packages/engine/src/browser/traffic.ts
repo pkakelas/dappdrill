@@ -3,6 +3,7 @@
  * is left out: the RPC log records it.
  */
 import type { BrowserContext, Request } from "playwright";
+import { fromExtension } from "./rpc-log.js";
 
 /** Analytics, error reporting and wallet relays fail all the time without the app noticing. */
 const NOISE = /sentry|google-analytics|analytics\.google|googletagmanager|doubleclick|adnxs|launchdarkly|segment\.(io|com)|mixpanel|amplitude|hotjar|posthog|datadoghq|intercom|cloudflareinsights|vercel-insights|walletconnect|web3modal|reown|privy|coinbase\.com\/.*metrics/i;
@@ -71,7 +72,7 @@ function saysWhy(r: Request): string | undefined {
 /** The host of a fetch or XHR of the page's own, JSON-RPC apart. */
 function asked(r: Request): string | undefined {
   const type = r.resourceType();
-  if (type !== "fetch" && type !== "xhr") return undefined;
+  if ((type !== "fetch" && type !== "xhr") || fromExtension(r)) return undefined;
   if (/"jsonrpc"\s*:/.test(r.postData() ?? "")) return undefined;
   try {
     const url = new URL(r.url());

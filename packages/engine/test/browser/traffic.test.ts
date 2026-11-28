@@ -3,7 +3,7 @@ import type { BrowserContext, Request } from "playwright";
 import { describe, expect, it } from "vitest";
 import { refusalIn, Traffic } from "../../src/browser/traffic.js";
 
-const request = (url: string, postData: string) => ({ url: () => url, postData: () => postData, resourceType: () => "fetch" }) as unknown as Request;
+const request = (url: string, postData: string) => ({ url: () => url, frame: () => ({ url: () => "https://app.example/" }), postData: () => postData, resourceType: () => "fetch" }) as unknown as Request;
 
 describe("refusals", () => {
   it("reads the reason an error answer gives", () => {

@@ -6,10 +6,19 @@ import type { BrowserContext, Request } from "playwright";
 import { nowIso, type RpcLogEntry } from "@dappdrill/core";
 import type { ChainController } from "../types.js";
 
+/** A request an extension made (the real MetaMask's own pages and worker), which is not the page's. */
+export function fromExtension(r: Request): boolean {
+  try {
+    return r.frame().url().startsWith("chrome-extension:");
+  } catch {
+    return r.serviceWorker()?.url().startsWith("chrome-extension:") ?? false;
+  }
+}
+
 export function recordRpc(context: BrowserContext, chains: ChainController, onLog: (entry: RpcLogEntry) => void): void {
   const started = new WeakMap<Request, number>();
   context.on("request", (r) => {
-    if (r.method() === "POST") started.set(r, Date.now());
+    if (r.method() === "POST" && !fromExtension(r)) started.set(r, Date.now());
   });
   const log = (r: Request, error?: string) => {
     const since = started.get(r);

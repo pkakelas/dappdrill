@@ -41,6 +41,19 @@ export interface PendingSignRequest extends PendingSign {
   wallet: WalletProfileId;
 }
 
+/** What a session needs of its wallet, whichever it is: ours in the page, or the real MetaMask extension. */
+export interface SessionWallet extends WalletController {
+  /** Whether the site holds a connection to the wallet. */
+  isConnected(): boolean;
+  /** Signing requests waiting for an answer, without taking them. */
+  peekSigns(): PendingSignRequest[];
+  nextSign(timeoutMs: number): Promise<PendingSignRequest>;
+  /** The page loaded a new document or closed: what it asked has nobody left to answer. */
+  pageGone(page: object): void;
+  /** The session is closing. */
+  closeAll(): Promise<void>;
+}
+
 interface Pending {
   req: WalletRequest;
   ctx: RequestContext;
@@ -49,7 +62,7 @@ interface Pending {
   run: () => Promise<BridgeResponse>;
 }
 
-const DEFAULT_POLICY: WalletPolicy = { autoConnect: true, autoSwitch: true, unknownChainOnce: false, autoSign: false };
+export const DEFAULT_POLICY: WalletPolicy = { autoConnect: true, autoSwitch: true, unknownChainOnce: false, autoSign: false };
 const PASSTHROUGH_CAP = 40;
 
 /** A wallet wraps what the node said (a revert, a nonce) as "Internal JSON-RPC error" with the reason in data; keep the reason. */
@@ -59,7 +72,7 @@ export function errorLine(error: { code: number; message: string; data?: unknown
   return `${error.code} ${error.message.replace(/\.$/, reason ? "" : ".")}${reason}`;
 }
 
-export class Wallet implements WalletController {
+export class Wallet implements SessionWallet {
   readonly profile: WalletProfileId;
   readonly accounts: { A: Hex; B: Hex };
   /** Wallets the dApp asked the user something through (connect, sign, switch); passive reads don't count. */

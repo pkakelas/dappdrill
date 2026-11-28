@@ -20,7 +20,7 @@ describe("rpcMethods", () => {
 
 describe("recordRpc", () => {
   const post = (url: string, body: string, failure?: string) =>
-    ({ url: () => url, method: () => "POST", postData: () => body, failure: () => (failure ? { errorText: failure } : null) }) as unknown as Request;
+    ({ url: () => url, frame: () => ({ url: () => "https://app.example/" }), method: () => "POST", postData: () => body, failure: () => (failure ? { errorText: failure } : null) }) as unknown as Request;
   const chains = { configs: () => [{ id: 8453, rpcUrl: "https://rpc.example.com" }] } as unknown as ChainController;
 
   it("logs each call the page made, with the chain when the endpoint is one of ours", () => {

@@ -13,7 +13,8 @@ const EVERY_MS = 200;
 
 /** Runs in the page: reads its text whenever it changes and sends the lines that weren't there the last time. */
 function watch(binding: string, lineMax: number, everyMs: number): void {
-  if (window.top !== window) return;
+  // An extension's own pages are not the app's.
+  if (window.top !== window || !/^https?:$/.test(location.protocol)) return;
   let before = new Set<string>();
   let waiting = false;
   const read = () => {

@@ -5,9 +5,10 @@
  * error plus any events to emit afterwards (accountsChanged, chainChanged…).
  *
  * `installDappDrillWallet` runs inside the page, so it must stay self-contained:
- * no imports, no closures over module scope.
+ * no imports, no closures over module scope. What it shares with other page scripts is handed to it.
  */
 import type { WalletProfileId } from "@dappdrill/core";
+import { watchClicks } from "./clicks.js";
 
 export interface InjectedWalletInfo {
   id: WalletProfileId;
@@ -40,7 +41,7 @@ export interface BridgeResponse {
 
 export const BINDING_NAME = "__dappdrillBridge";
 
-export function installDappDrillWallet(cfg: InjectConfig): void {
+export function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: (label: string | undefined) => void) => void): void {
   const w = window as any;
   if (w.__dappdrill) return;
 
@@ -324,35 +325,10 @@ export function installDappDrillWallet(cfg: InjectConfig): void {
   }
 
   // "The button said": remember the accessible label of whatever was clicked last.
-  function labelOf(el: Element): string | undefined {
-    const target =
-      el.closest("button, a, [role=button], [role=link], [role=menuitem], [role=option], [role=tab], input[type=submit], input[type=button], label, summary") ?? el;
-    const aria = target.getAttribute("aria-label");
-    if (aria?.trim()) return aria.trim();
-    const by = target.getAttribute("aria-labelledby");
-    if (by) {
-      const text = by
-        .split(/\s+/)
-        .map((id) => document.getElementById(id)?.textContent?.trim() ?? "")
-        .join(" ")
-        .trim();
-      if (text) return text;
-    }
-    if (target instanceof HTMLInputElement) return target.value || target.placeholder || undefined;
-    const text = ((target as HTMLElement).innerText ?? target.textContent ?? "").replace(/\s+/g, " ").trim();
-    return (text || target.getAttribute("title") || undefined)?.slice(0, 120);
-  }
-  document.addEventListener(
-    "pointerdown",
-    (ev) => {
-      const el = ev.target instanceof Element ? ev.target : null;
-      if (!el) return;
-      const label = labelOf(el);
-      w.__dappdrill.lastClicked = label;
-      bridge({ wallet: primary.info.id, method: "__click", params: [label ?? null] }).catch(() => {});
-    },
-    true,
-  );
+  watchClicks((label) => {
+    w.__dappdrill.lastClicked = label;
+    bridge({ wallet: primary.info.id, method: "__click", params: [label ?? null] }).catch(() => {});
+  });
 
   // After a navigation the page-side state is stale; ask node for the truth.
   bridge({ wallet: primary.info.id, method: "__state" })
@@ -373,5 +349,5 @@ export function installDappDrillWallet(cfg: InjectConfig): void {
  * `__name` helper that doesn't exist in the page, hence the shim.
  */
 export function walletInitScript(cfg: InjectConfig): string {
-  return `(() => { const __name = (f) => f; (${installDappDrillWallet.toString()})(${JSON.stringify(cfg)}); })();`;
+  return `(() => { const __name = (f) => f; (${installDappDrillWallet.toString()})(${JSON.stringify(cfg)}, ${watchClicks.toString()}); })();`;
 }

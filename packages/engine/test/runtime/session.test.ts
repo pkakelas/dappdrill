@@ -6,6 +6,7 @@ import { DrillTarget, WalletRequest, type DrillEvent } from "@dappdrill/core";
 import type { ChainController } from "../../src/types.js";
 import { startChains } from "../../src/chain/controller.js";
 import { createSession, type EngineSession } from "../../src/browser/session.js";
+import type { Wallet } from "../../src/wallet/controller.js";
 import { TOKEN_ABI } from "./contracts.js";
 import { ACCOUNTS, CHAIN_ID, startBareChain, startFixture, type Fixture } from "./fixture.js";
 
@@ -359,7 +360,7 @@ describe("session", () => {
       expect(names.providers).toBe(2);
       // the buggy page always uses window.ethereum (Rabby) even when the user picks MetaMask
       await connect(session, "MetaMask");
-      expect([...session.wallet.usedWallets]).toEqual(["rabby"]);
+      expect([...(session.wallet as Wallet).usedWallets]).toEqual(["rabby"]);
     } finally {
       await session.close();
     }
@@ -370,7 +371,7 @@ describe("session", () => {
     try {
       await session.page.evaluate(() => (window as any).ethereum.request({ method: "eth_chainId" }));
       await connect(session, "MetaMask");
-      expect([...session.wallet.usedWallets]).toEqual(["metamask"]);
+      expect([...(session.wallet as Wallet).usedWallets]).toEqual(["metamask"]);
       // A call without params still records as a valid request (reports are parsed on upload).
       for (const r of session.wallet.requests()) expect(WalletRequest.safeParse(r).success).toBe(true);
     } finally {
