@@ -202,6 +202,12 @@ function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: (label:
     },
     wallets: providers.map((p) => p.info.id),
   };
+  // What node has the wallet emit comes as an event on the window: a stealth browser evaluates in a world of
+  // its own, which shares the page's events and none of its globals.
+  w.addEventListener(`${cfg.binding}:emit`, (e: CustomEvent<string>) => {
+    const [event, args] = JSON.parse(e.detail);
+    w.__dappdrill.emit(event, args);
+  });
 
   // window.ethereum and the vendor globals wallets also set.
   try {

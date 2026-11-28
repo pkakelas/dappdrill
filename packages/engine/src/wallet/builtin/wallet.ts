@@ -88,7 +88,7 @@ export class Wallet implements SessionWallet {
     this.emitter = async (event, args) => {
       await Promise.all(
         context.pages().map((p) =>
-          p.evaluate(([e, a]) => (window as any).__dappdrill?.emit(e, a), [event, args] as const).catch(() => {}),
+          p.evaluate(([name, detail]) => void window.dispatchEvent(new CustomEvent(name, { detail })), [`${BINDING_NAME}:emit`, JSON.stringify([event, args])] as const).catch(() => {}),
         ),
       );
     };
