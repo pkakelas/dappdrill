@@ -183,7 +183,7 @@ export type RunValue = z.infer<typeof RunValue>;
 export const GoalDetail = z.object({
   /** What it is about, in a few words: "What success looks like". */
   topic: z.string().trim().min(1).max(40),
-  answer: z.string().trim().min(1).max(400),
+  answer: z.string().trim().min(1).max(600),
 });
 export type GoalDetail = z.infer<typeof GoalDetail>;
 

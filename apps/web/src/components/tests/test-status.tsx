@@ -1,5 +1,5 @@
 import type { TestRunRow } from "@dappdrill/db";
-import { Wrench } from "lucide-react";
+import { MessageCircleQuestion, Wrench } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cx } from "@/components/ui";
@@ -9,7 +9,8 @@ import { STATE_LABEL, STATE_TEXT, StateMark, type TestState } from "./status";
 /** How a test stands in a word, as its page and the app's list both say it. */
 export interface StatusWord {
   label: string;
-  mark: TestState | "repair";
+  /** "answer": it waits on the owner to say something, as a goal we couldn't write a test for does. */
+  mark: TestState | "repair" | "answer";
   tone?: string;
 }
 
@@ -23,15 +24,15 @@ export function TestStatus({ word, meta, results, children }: { word: StatusWord
     <section aria-label="Status" className="divide-y rounded-xl border bg-card shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5 text-sm">
-          {word.mark === "repair" ? (
-            <span role="img" aria-label="Needs repair" className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
-              <Wrench className="size-4" aria-hidden="true" />
+          {word.mark === "repair" || word.mark === "answer" ? (
+            <span role="img" aria-label={word.label} className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
+              {word.mark === "repair" ? <Wrench className="size-4" aria-hidden="true" /> : <MessageCircleQuestion className="size-4" aria-hidden="true" />}
             </span>
           ) : (
             <StateMark state={word.mark} label={word.label} size="lg" />
           )}
           <p className="flex min-w-0 flex-col gap-x-1.5 sm:flex-row sm:flex-wrap sm:items-baseline">
-            <span className={cx("font-medium", word.tone ?? (word.mark === "repair" ? "text-warn" : word.mark === "passed" ? "text-foreground" : STATE_TEXT[word.mark]))}>{word.label}</span>
+            <span className={cx("font-medium", word.tone ?? (word.mark === "repair" || word.mark === "answer" ? "text-warn" : word.mark === "passed" ? "text-foreground" : STATE_TEXT[word.mark]))}>{word.label}</span>
             {meta && (
               <span className="text-muted-foreground">
                 <span aria-hidden="true" className="hidden sm:inline">
