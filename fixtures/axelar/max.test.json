@@ -1,0 +1,94 @@
+{
+  "id": "bridge-max-eth-from-base-sepolia-to-arbitrum-sepolia",
+  "name": "Bridge Max ETH from Base Sepolia to Arbitrum Sepolia",
+  "goal": "A user holding 0.002 ETH on Base Sepolia presses Max on the amount to send and bridges what Max fills in to Arbitrum Sepolia: the amount filled in is most of the balance, the wallet is asked for one transaction, it is mined, and the swap page says Completed.",
+  "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+  "values": {},
+  "steps": [
+    {
+      "type": "action",
+      "by": "code",
+      "do": "Click \"Max\" next to the source amount.",
+      "run": [
+        {
+          "note": "Click Max next to the source amount",
+          "kind": "click",
+          "target": {
+            "role": "button",
+            "name": "Max"
+          }
+        }
+      ]
+    },
+    {
+      "type": "check",
+      "by": "code",
+      "claim": "The source amount field shows 0.002, the full balance.",
+      "expect": {
+        "kind": "shows",
+        "text": "0.002"
+      }
+    },
+    {
+      "type": "action",
+      "by": "code",
+      "do": "Click \"Bridge\" and approve the wallet request.",
+      "run": [
+        {
+          "note": "Start the bridge",
+          "kind": "click",
+          "target": {
+            "role": "button",
+            "name": "Bridge"
+          }
+        },
+        {
+          "note": "Approve eth_sendTransaction to 0x57f3…0245",
+          "kind": "wallet",
+          "respond": "approve",
+          "expect": {
+            "kind": "transaction",
+            "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+            "functionName": "0xb69eb664"
+          }
+        }
+      ]
+    },
+    {
+      "type": "check",
+      "by": "code",
+      "claim": "The wallet was asked for one bridge transaction.",
+      "expect": {
+        "kind": "signed",
+        "holds": "eth_sendTransaction",
+        "was": "approved"
+      }
+    },
+    {
+      "type": "check",
+      "by": "code",
+      "claim": "The transaction was mined.",
+      "expect": {
+        "kind": "mined"
+      }
+    },
+    {
+      "type": "check",
+      "by": "code",
+      "claim": "The swap page says Completed.",
+      "expect": {
+        "kind": "shows",
+        "text": "Completed",
+        "wait": 90
+      }
+    }
+  ],
+  "cleanup": [],
+  "fund": [
+    {
+      "chainId": 84532,
+      "amount": "0.002"
+    }
+  ],
+  "group": "Bridging ETH"
+}

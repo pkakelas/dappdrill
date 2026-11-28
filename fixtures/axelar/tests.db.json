@@ -1,0 +1,3293 @@
+{
+  "setup": {
+    "startPath": "/",
+    "steps": [
+      {
+        "type": "action",
+        "by": "code",
+        "do": "Connect the wallet to the app (it is listed as MetaMask) and close any first-visit prompt in the way. If the app shows the wallet as connected already, do nothing.",
+        "run": [
+          {
+            "note": "Close the terms banner in the way",
+            "optional": true,
+            "kind": "click",
+            "target": {
+              "role": "button",
+              "name": "Accept"
+            }
+          },
+          {
+            "note": "Open wallet connect options",
+            "optional": true,
+            "kind": "click",
+            "target": {
+              "role": "button",
+              "name": "Connect Wallet"
+            }
+          },
+          {
+            "note": "Connect the MetaMask test wallet",
+            "optional": true,
+            "kind": "click",
+            "target": {
+              "text": "MetaMaskInstalled",
+              "withinDialog": true
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "notes": [
+    {
+      "text": "The wallet reports chain 0x1 (Ethereum mainnet), but the app works on testnets: the source defaults to ETH on Ethereum Sepolia and the destination to WETH on Solana Devnet.",
+      "from": "look"
+    },
+    {
+      "text": "Source chain and token are chosen together in one \"Select source\" dialog. Sui, Stellar, Hedera, Cosmos chains and some others are listed as \"coming soon\" and cannot be picked.",
+      "from": "look"
+    },
+    {
+      "text": "The USD values above the amounts have no label; they sit under “From” and “To”, so label-based figure checks may need adjusting.",
+      "from": "unkept"
+    },
+    {
+      "text": "Typing an amount works with no balance; the button just says “Insufficient balance”, and the quote still shows.",
+      "from": "unkept"
+    },
+    {
+      "text": "The check's \"From\" label reads the wallet balance (0), not the $16.76 under it. The real values are $16.76 against $16.77, so the line fails on the app fault either way.",
+      "from": "unkept"
+    },
+    {
+      "text": "The USD values under \"From\" and \"To\" have no label, and a \"From\" figure check reads the wallet balance (0) instead of the $16.76 beside it.",
+      "from": "unkept"
+    },
+    {
+      "text": "Routes can be opened directly by URL, e.g. /bridge/ethereum-sepolia?fromChainId=base-sepolia&fromCurrency=baseSepoliaETH&toCurrency=eth; picking ETH under \"Your tokens\" in Select source goes to that URL.",
+      "from": "look"
+    },
+    {
+      "text": "Pressing Bridge first sends wallet_switchEthereumChain to Base Sepolia (0x14a34), then eth_sendTransaction to 0x57f3…0245 with value equal to the amount; there is no approval step for native ETH.",
+      "from": "look"
+    },
+    {
+      "text": "The Settings button is shown on the default swap route (ETH Sepolia → WETH Solana Devnet) but not on the ETH → ETH bridge route.",
+      "from": "look"
+    },
+    {
+      "text": "After a wallet rejection the button just goes back to \"Bridge\", and no message was seen.",
+      "from": "look"
+    },
+    {
+      "text": "After typing a huge amount the button first reads “Insufficient balance”, then settles on “Quote unavailable” (with the same words under the amount) once the quote fails; accept either.",
+      "from": "maker"
+    },
+    {
+      "text": "The USD value under “From” has no label, so figure checks on it won't work.",
+      "from": "maker"
+    },
+    {
+      "text": "Balance on the form is shown as “<0.01 ETH” for anything under 0.01, so before/after comparisons only work from the “Your tokens” list in Select source (shows e.g. 0.001931 ETH).",
+      "from": "maker"
+    },
+    {
+      "text": "The bridge completes in a couple of seconds via Axelar Intents; the order page first says In progress, then Completed.",
+      "from": "maker"
+    },
+    {
+      "text": "The Swap form shows \"<0.01 ETH\" for any balance under 0.01. Only the \"Your tokens\" list in Select source shows the exact figure (e.g. 0.001931 ETH).",
+      "from": "maker"
+    },
+    {
+      "text": "Swap history rows show chain icons only, no chain names; the names Arbitrum Sepolia and Base Sepolia are only on the order page opened from the row.",
+      "from": "maker"
+    },
+    {
+      "text": "A new order shows In progress in the history list for a few seconds and the list doesn't update by itself; reload /swaps to see Completed.",
+      "from": "maker"
+    },
+    {
+      "text": "With no balance the button first reads “Insufficient balance”, then settles on “Quote unavailable” a few seconds later; the same words show under the amount.",
+      "from": "maker"
+    },
+    {
+      "text": "“Destination amount” is a text field whose value is the quote; it appears a few seconds after typing and is empty meanwhile.",
+      "from": "maker"
+    },
+    {
+      "text": "With no balance the button reads “Insufficient balance” but the quote still shows.",
+      "from": "maker"
+    }
+  ],
+  "signing": "allowed",
+  "tests": [
+    {
+      "id": "test_vs8hmbfdubtkig",
+      "name": "Bridge 0.002 ETH Base Sepolia to Arbitrum Sepolia and see the Base Sepolia balance fall",
+      "goal": "A user holding 0.004 ETH on Base Sepolia bridges 0.002 ETH to Arbitrum Sepolia, goes back to the Swap form once it is completed, and the balance the form shows for ETH on Base Sepolia has fallen by the 0.002 ETH sent and a little gas (compare figures within a tolerance, never a fixed balance).",
+      "group": "Bridging ETH",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.002 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.002"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page offers a Bridge button for the quote.",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled",
+            "wait": 10
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” and approve the wallet request (the chain switch to Base Sepolia and the transaction sending 0.002 ETH).",
+          "run": [
+            {
+              "note": "Start the bridge for 0.002 ETH Base Sepolia to Arbitrum Sepolia",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet signed a transaction sending 0.002 ETH (2000000000000000 wei) and it was mined.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "signed",
+                "holds": "2000000000000000",
+                "was": "approved"
+              },
+              {
+                "kind": "mined"
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The swap transaction page shows the bridge as completed, 0.002 ETH sent from Base Sepolia.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 90
+              },
+              {
+                "kind": "shows",
+                "text": "0.002 ETH"
+              },
+              {
+                "kind": "shows",
+                "text": "Base Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "Arbitrum Sepolia"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the “Axelar” logo link at the top to go back to the Swap form.",
+          "run": [
+            {
+              "note": "Click the Axelar logo to return to the Swap form",
+              "kind": "click",
+              "target": {
+                "role": "link",
+                "name": "Axelar"
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the source token button (ETH, Ethereum Sepolia) to open “Select source”, then click “Base Sepolia” under Chains, and leave the dialog open.",
+          "run": [
+            {
+              "note": "Open the \"Select source\" dialog from the ETH source token button",
+              "kind": "click",
+              "target": {
+                "css": "section:nth-of-type(1) > div > div > div:nth-of-type(3) > div:nth-of-type(1) > div > div:nth-of-type(2) > button"
+              }
+            },
+            {
+              "note": "Choose Base Sepolia under Chains in the open Select source dialog",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Base Sepolia",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The “Your tokens” list in Select source shows ETH on Base Sepolia with a balance that has fallen from 0.004 ETH by the 0.002 ETH sent, and by a little gas when the wallet pays it itself: between 0.0018 and 0.002 ETH.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Your tokens",
+                "dialog": true
+              },
+              {
+                "kind": "any",
+                "of": [
+                  {
+                    "kind": "shows",
+                    "text": "0.002 ETH",
+                    "dialog": true
+                  },
+                  {
+                    "kind": "shows",
+                    "text": "0.0019",
+                    "dialog": true
+                  },
+                  {
+                    "kind": "shows",
+                    "text": "0.0018",
+                    "dialog": true
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 84532,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_qaflw3x8g3wmgb",
+      "name": "Bridge 0.002 ETH Arbitrum Sepolia to Base Sepolia and find it in Swap history",
+      "goal": "A user holding 0.004 ETH on Arbitrum Sepolia bridges 0.002 ETH to Base Sepolia, then opens Swap history at /swaps and finds that transfer there: completed, 0.002 ETH, from Arbitrum Sepolia to Base Sepolia.",
+      "group": "Bridging ETH",
+      "startPath": "/bridge/base-sepolia?fromChainId=arbitrum-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.002 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.002"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page offers the bridge for this amount.",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” and approve the wallet request (a chain switch to Arbitrum Sepolia may come first, then the ETH transfer).",
+          "run": [
+            {
+              "note": "Start the bridge transfer",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked to send exactly 0.002 ETH (2000000000000000 wei) and the transaction was mined.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "signed",
+                "holds": "2000000000000000",
+                "was": "approved",
+                "latest": true
+              },
+              {
+                "kind": "mined"
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The order page says the swap transaction completed, from Arbitrum Sepolia to Base Sepolia, 0.002 ETH sent.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 60
+              },
+              {
+                "kind": "shows",
+                "text": "From Arbitrum Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "To Base Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "0.002 ETH"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Open the “Swap history” page at /swaps (click “Go back” on the order page, which leads to /swaps).",
+          "run": [
+            {
+              "note": "Open Swap history via the \"Go back\" link on the order page",
+              "kind": "click",
+              "target": {
+                "role": "link",
+                "name": "Go back"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Swap history is open and lists the transfer as completed.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "url",
+                "contains": "/swaps"
+              },
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 30
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The history entry shows the 0.002 ETH that was sent.",
+          "expect": {
+            "kind": "shows",
+            "text": "0.002 ETH"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the completed 0.002 ETH entry in the list to open it.",
+          "run": [
+            {
+              "note": "Open the completed 0.002 ETH entry in Swap history",
+              "kind": "click",
+              "target": {
+                "text": "0.002 ETH0.001 ETHCompletedJust now"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The entry is the completed transfer of 0.002 ETH from Arbitrum Sepolia to Base Sepolia.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Completed"
+              },
+              {
+                "kind": "shows",
+                "text": "From Arbitrum Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "To Base Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "Amount 0.002 ETH"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 421614,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_2q0e1abe0n2oei",
+      "name": "Bridge 0.002 ETH Arbitrum Sepolia to Base Sepolia for another recipient",
+      "goal": "A user holding 0.004 ETH on Arbitrum Sepolia bridges 0.002 ETH to Base Sepolia for someone else: they set the recipient 0x1D9651Fa2Af7941746603538A3032265063e9c4F before pressing Bridge, and the completed transfer shows that address (shortened) as the recipient, not their own.",
+      "group": "Bridging ETH",
+      "startPath": "/bridge/base-sepolia?fromChainId=arbitrum-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the destination wallet button under “To” (it shows 0x212f5F...362D2) to open the Wallet “To” dialog",
+          "run": [
+            {
+              "note": "Open the Wallet \"To\" dialog from the destination wallet button under \"To\"",
+              "kind": "click",
+              "target": {
+                "css": "main > div > section:nth-of-type(2) > div > div > div:nth-of-type(1) > div:nth-of-type(1) > button"
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0x1D9651Fa2Af7941746603538A3032265063e9c4F into “Enter a Base Sepolia address”",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Enter a Base Sepolia address",
+                "near": "Paste",
+                "withinDialog": true
+              },
+              "value": "0x1D9651Fa2Af7941746603538A3032265063e9c4F"
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Confirm” in the Wallet “To” dialog",
+          "run": [
+            {
+              "note": "Confirm the recipient address in the Wallet \"To\" dialog",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Confirm",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The destination wallet button now shows the shortened recipient 0x1D9651...e9c4F",
+          "expect": {
+            "kind": "shows",
+            "text": "0x1D9651...e9c4F"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.002 into “Source amount”",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.002"
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” and approve the wallet request (a network switch may come first, then the transaction)",
+          "run": [
+            {
+              "note": "Start the 0.002 ETH bridge to the recipient",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet signed a transaction sending 0.002 ETH (2000000000000000 wei) and it was mined",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "signed",
+                "holds": "2000000000000000",
+                "was": "approved"
+              },
+              {
+                "kind": "mined"
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The swap transaction page opens",
+          "expect": {
+            "kind": "url",
+            "contains": "/swaps/quote_",
+            "wait": 15
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The transfer is completed",
+          "expect": {
+            "kind": "shows",
+            "text": "Completed",
+            "wait": 120
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The completed transfer shows 0.002 ETH sent from Arbitrum Sepolia and the shortened other address as the recipient on Base Sepolia, not the user's own",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Recipient 0x1D9651...e9c4F"
+              },
+              {
+                "kind": "shows",
+                "text": "Amount 0.002 ETH"
+              },
+              {
+                "kind": "shows",
+                "text": "To Base Sepolia"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 421614,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_okuzr35rldgffp",
+      "name": "Bridge 0.001 ETH Base Sepolia to Arbitrum Sepolia twice and see both completed in Swap history",
+      "goal": "A user holding 0.004 ETH on Base Sepolia bridges 0.001 ETH to Arbitrum Sepolia, waits for the swap to complete, then bridges 0.001 ETH again on the same route. Swap history then lists both swaps as completed.",
+      "group": "Bridging ETH",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.001 into \"Source amount\".",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.001"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page offers Bridge for the first 0.001 ETH.",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled",
+            "wait": 15
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Bridge\" and approve the transaction in the wallet.",
+          "run": [
+            {
+              "note": "Start the first bridge of 0.001 ETH",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet signed the first transaction, sending exactly 0.001 ETH, and it was mined.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "signed",
+                "holds": "1000000000000000",
+                "was": "approved",
+                "latest": true
+              },
+              {
+                "kind": "mined",
+                "wait": 60
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The first swap's page says Completed for 0.001 ETH.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "url",
+                "contains": "/swaps/quote_",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 120
+              },
+              {
+                "kind": "shows",
+                "text": "0.001 ETH"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Open the Base Sepolia to Arbitrum Sepolia route again.",
+          "run": [
+            {
+              "kind": "goto",
+              "url": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth"
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.001 into \"Source amount\".",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.001"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page offers Bridge for the second 0.001 ETH.",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled",
+            "wait": 15
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Bridge\" and approve the transaction in the wallet.",
+          "run": [
+            {
+              "note": "Start the second bridge of 0.001 ETH",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet signed the second transaction, sending exactly 0.001 ETH, and it was mined.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "signed",
+                "holds": "1000000000000000",
+                "was": "approved",
+                "latest": true
+              },
+              {
+                "kind": "mined",
+                "wait": 60
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The second swap's page says Completed for 0.001 ETH.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "url",
+                "contains": "/swaps/quote_",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 120
+              },
+              {
+                "kind": "shows",
+                "text": "0.001 ETH"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Go back\" to open Swap history.",
+          "run": [
+            {
+              "kind": "click",
+              "target": {
+                "role": "link",
+                "name": "Go back"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Swap history lists two swaps, both Completed, and none In progress.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "figures",
+                "left": {
+                  "all": "count",
+                  "row": "Completed"
+                },
+                "is": "equal",
+                "right": 2,
+                "wait": 30
+              },
+              {
+                "kind": "hides",
+                "text": "In progress"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 84532,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_nidathk5p5pqek",
+      "name": "Bridge 0.002 ETH Arbitrum Sepolia to Base Sepolia and reload the Completed swap",
+      "goal": "A user holding 0.004 ETH on Arbitrum Sepolia bridges 0.002 ETH to Base Sepolia and, once the swap page says Completed, reloads that page: the same swap still shows Completed with the same Sent and Received amounts.",
+      "group": "Bridging ETH",
+      "startPath": "/bridge/base-sepolia?fromChainId=arbitrum-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.002 into “Source amount”",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.002"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "A quote for Base Sepolia is shown and the button reads Bridge",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled",
+            "wait": 15
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” and approve the wallet request (a chain switch and the transaction) if one comes",
+          "run": [
+            {
+              "note": "Start the bridge from the Bridge button",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "optional": true,
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked to send 0.002 ETH (2000000000000000 wei)",
+          "expect": {
+            "kind": "signed",
+            "holds": "2000000000000000",
+            "was": "approved"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The transaction was mined",
+          "expect": {
+            "kind": "mined",
+            "wait": 30
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The swap page says Completed, with 0.002 ETH sent from Arbitrum Sepolia and ETH received on Base Sepolia",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 60
+              },
+              {
+                "kind": "shows",
+                "text": "Arbitrum Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "Base Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "Sent"
+              },
+              {
+                "kind": "shows",
+                "text": "0.002 ETH"
+              },
+              {
+                "kind": "shows",
+                "text": "Received"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Reload the swap page.",
+          "run": [
+            {
+              "kind": "reload"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "After the reload the same swap still shows Completed with Sent 0.002 ETH and Received",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Swap transaction"
+              },
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 15
+              },
+              {
+                "kind": "hides",
+                "text": "In progress"
+              },
+              {
+                "kind": "shows",
+                "text": "Sent"
+              },
+              {
+                "kind": "shows",
+                "text": "0.002 ETH"
+              },
+              {
+                "kind": "shows",
+                "text": "Received"
+              },
+              {
+                "kind": "shows",
+                "text": "Arbitrum Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "Base Sepolia"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 421614,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_h7qyzymxk0c00i",
+      "name": "Bridge 0.01 ETH from Base Sepolia to Arbitrum Sepolia",
+      "goal": "Bridging 0.01 ETH from Base Sepolia to Arbitrum Sepolia goes through: the wallet is asked to send the transaction on Base Sepolia, and the app shows the transfer completed with what was sent, less a small fee, received on Arbitrum Sepolia",
+      "group": "Bridging ETH",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.01 into the \"Source amount\" field (source ETH on Base Sepolia, destination ETH on Arbitrum Sepolia)",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.01"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The Bridge button is enabled once the quote shows",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled",
+            "wait": 10
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Bridge\" and approve the wallet request",
+          "run": [
+            {
+              "note": "Start the bridge transfer",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked to send a transaction of 0.01 ETH (10000000000000000 wei)",
+          "expect": {
+            "kind": "signed",
+            "holds": "10000000000000000",
+            "was": "approved"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The transaction was mined on Base Sepolia",
+          "expect": {
+            "kind": "mined",
+            "wait": 60
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The app opens the swap transaction page",
+          "expect": {
+            "kind": "url",
+            "contains": "/swaps/",
+            "wait": 20
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The transfer shows as completed",
+          "expect": {
+            "kind": "shows",
+            "text": "Completed",
+            "wait": 120
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Base Sepolia shows 0.01 ETH sent, and Arbitrum Sepolia received that less a fee of under 3%",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "figures",
+                "left": {
+                  "label": "Sent"
+                },
+                "is": "equal",
+                "right": 0.01
+              },
+              {
+                "kind": "figures",
+                "left": {
+                  "label": "Received"
+                },
+                "is": "less",
+                "right": {
+                  "label": "Sent"
+                }
+              },
+              {
+                "kind": "figures",
+                "left": {
+                  "label": "Received"
+                },
+                "is": "at-least",
+                "right": {
+                  "multiply": [
+                    {
+                      "label": "Sent"
+                    },
+                    0.97
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "No raw error is shown",
+          "expect": {
+            "kind": "no-error"
+          }
+        }
+      ],
+      "cleanup": []
+    },
+    {
+      "id": "test_oyzwjh8b0quvdf",
+      "name": "Bridge 0.008 ETH from Arbitrum Sepolia to Base Sepolia",
+      "goal": "Bridging 0.008 ETH from Arbitrum Sepolia to Base Sepolia goes through: the wallet is asked to send the transaction on Arbitrum Sepolia, and the app shows the transfer completed with what was sent, less a small fee, received on Base Sepolia",
+      "group": "Bridging ETH",
+      "startPath": "/bridge/base-sepolia?fromChainId=arbitrum-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.008 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.008"
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” and approve the wallet request to send the transaction on Arbitrum Sepolia.",
+          "run": [
+            {
+              "note": "Start the bridge transfer",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked to send 0.008 ETH (8000000000000000 wei) as a transaction, and it was approved.",
+          "expect": {
+            "kind": "signed",
+            "holds": "8000000000000000",
+            "was": "approved"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The transaction was mined without reverting.",
+          "expect": {
+            "kind": "mined",
+            "wait": 60
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The swap transaction page shows the transfer as Completed, with Arbitrum Sepolia as the source and Base Sepolia as the destination.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 120
+              },
+              {
+                "kind": "shows",
+                "text": "Arbitrum Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "Base Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "Sent"
+              },
+              {
+                "kind": "shows",
+                "text": "Received"
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The amount sent is 0.008 ETH.",
+          "expect": {
+            "kind": "figures",
+            "left": {
+              "label": "Sent"
+            },
+            "is": "equal",
+            "right": 0.008
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Base Sepolia received no more than what was sent, and at least 97% of it (fee under 3%).",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "figures",
+                "left": {
+                  "label": "Received"
+                },
+                "is": "at-most",
+                "right": {
+                  "label": "Sent"
+                }
+              },
+              {
+                "kind": "figures",
+                "left": {
+                  "label": "Received"
+                },
+                "is": "at-least",
+                "right": {
+                  "multiply": [
+                    {
+                      "label": "Sent"
+                    },
+                    0.97
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "No raw error is shown.",
+          "expect": {
+            "kind": "no-error"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 421614,
+          "amount": "0.01"
+        }
+      ]
+    },
+    {
+      "id": "test_g9ike1xsw0lpf9",
+      "name": "Reject a 0.002 ETH bridge, then approve it on the second try",
+      "goal": "A user holding 0.004 ETH on Base Sepolia starts a 0.002 ETH bridge to Arbitrum Sepolia, rejects the request in the wallet, then presses Bridge again and approves: the first request sends nothing, the second is mined and the swap completes.",
+      "group": "Saying no in the wallet",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.002 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.002"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form offers Bridge once the quote is in.",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled",
+            "wait": 15
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” and reject the request in the wallet.",
+          "run": [
+            {
+              "note": "Start the 0.002 ETH bridge",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Reject the 0.002 ETH transfer",
+              "kind": "wallet",
+              "respond": "reject",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked to send 0.002 ETH (2000000000000000 wei) and the request was rejected.",
+          "expect": {
+            "kind": "signed",
+            "holds": "2000000000000000",
+            "was": "rejected",
+            "latest": true
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form offers Bridge again, with no raw error.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "button",
+                "name": "Bridge",
+                "is": "enabled",
+                "wait": 15
+              },
+              {
+                "kind": "no-error"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” a second time and approve the request in the wallet.",
+          "run": [
+            {
+              "note": "Start the 0.002 ETH bridge",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve the 0.002 ETH transfer",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "This time the wallet was asked to send exactly 0.002 ETH and the transaction was mined.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "signed",
+                "holds": "2000000000000000",
+                "was": "approved",
+                "latest": true
+              },
+              {
+                "kind": "mined"
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The order page says the swap completed, from Base Sepolia to Arbitrum Sepolia, 0.002 ETH sent.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 90
+              },
+              {
+                "kind": "shows",
+                "text": "From Base Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "To Arbitrum Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "0.002 ETH"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 84532,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_50v7tmhfnyl2k8",
+      "name": "Reject a 0.002 ETH bridge from Arbitrum Sepolia, then approve it on the second try",
+      "goal": "A user holding 0.004 ETH on Arbitrum Sepolia starts a 0.002 ETH bridge to Base Sepolia, rejects the request in the wallet, then presses Bridge again and approves: the first request sends nothing, the second is mined and the swap completes.",
+      "group": "Saying no in the wallet",
+      "startPath": "/bridge/base-sepolia?fromChainId=arbitrum-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.002 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.002"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form offers Bridge once the quote is in.",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled",
+            "wait": 15
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” and reject the request in the wallet.",
+          "run": [
+            {
+              "note": "Start the 0.002 ETH bridge",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Reject the 0.002 ETH transfer",
+              "kind": "wallet",
+              "respond": "reject",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked to send 0.002 ETH (2000000000000000 wei) and the request was rejected.",
+          "expect": {
+            "kind": "signed",
+            "holds": "2000000000000000",
+            "was": "rejected",
+            "latest": true
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form offers Bridge again, with no raw error.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "button",
+                "name": "Bridge",
+                "is": "enabled",
+                "wait": 15
+              },
+              {
+                "kind": "no-error"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” a second time and approve the request in the wallet.",
+          "run": [
+            {
+              "note": "Start the 0.002 ETH bridge",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve the 0.002 ETH transfer",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "This time the wallet was asked to send exactly 0.002 ETH and the transaction was mined.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "signed",
+                "holds": "2000000000000000",
+                "was": "approved",
+                "latest": true
+              },
+              {
+                "kind": "mined"
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The order page says the swap completed, from Arbitrum Sepolia to Base Sepolia, 0.002 ETH sent.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Completed",
+                "wait": 90
+              },
+              {
+                "kind": "shows",
+                "text": "From Arbitrum Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "To Base Sepolia"
+              },
+              {
+                "kind": "shows",
+                "text": "0.002 ETH"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 421614,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_ds11zz3rmd2o1y",
+      "name": "Refuse the switch to Arbitrum Sepolia when bridging from it",
+      "goal": "A user whose wallet is on Base Sepolia starts a 0.002 ETH bridge from Arbitrum Sepolia and says no when the wallet asks to switch network: no transaction is asked for, the form stays usable with no raw error, and pressing Bridge again asks for the switch and then the transfer.",
+      "group": "Saying no in the wallet",
+      "startPath": "/bridge/base-sepolia?fromChainId=arbitrum-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.002 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.002"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form offers Bridge once the quote is in.",
+          "expect": {
+            "kind": "button",
+            "name": "Bridge",
+            "is": "enabled",
+            "wait": 15
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” and say no in the wallet to switching network.",
+          "run": [
+            {
+              "note": "The user will refuse the switch to Arbitrum Sepolia",
+              "kind": "refuse",
+              "what": "switch"
+            },
+            {
+              "note": "Start the 0.002 ETH bridge",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked for no transaction.",
+          "expect": {
+            "kind": "not-signed",
+            "holds": "eth_sendTransaction"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form offers Bridge again, with no raw error.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "button",
+                "name": "Bridge",
+                "is": "enabled",
+                "wait": 15
+              },
+              {
+                "kind": "no-error"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Bridge” again, let the wallet switch network, and reject the transfer.",
+          "run": [
+            {
+              "note": "Start the 0.002 ETH bridge",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Reject the 0.002 ETH transfer",
+              "kind": "wallet",
+              "respond": "reject",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked to send 0.002 ETH (2000000000000000 wei) and the request was rejected.",
+          "expect": {
+            "kind": "signed",
+            "holds": "2000000000000000",
+            "was": "rejected",
+            "latest": true
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Swap history”.",
+          "run": [
+            {
+              "note": "Open Swap history",
+              "kind": "click",
+              "target": {
+                "role": "link",
+                "name": "Swap history"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Swap history lists no transfer.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "url",
+                "contains": "/swaps"
+              },
+              {
+                "kind": "shows",
+                "text": "No swaps yet",
+                "wait": 15
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 421614,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_51wmagfuhahzn0",
+      "name": "Refuse to connect the wallet, then connect on the second try",
+      "goal": "A visitor who is not connected presses Connect Wallet, picks MetaMask and says no in the wallet: the app stays disconnected with no raw error and still offers Connect Wallet. Trying again and saying yes connects them.",
+      "group": "Saying no in the wallet",
+      "startPath": "/",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the account button showing the shortened wallet address (starting with 0x).",
+          "run": [
+            {
+              "note": "Open the account menu",
+              "kind": "click",
+              "target": {
+                "css": "main > div > section:nth-of-type(1) > div > div > div:nth-of-type(1) > div:nth-of-type(1) > button"
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Disconnect MetaMask” in the wallet dialog.",
+          "run": [
+            {
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Disconnect MetaMask",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Close the wallet dialog with its “Close” button.",
+          "run": [
+            {
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Close",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The app offers “Connect Wallet”.",
+          "expect": {
+            "kind": "button",
+            "name": "Connect Wallet",
+            "is": "enabled"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Connect Wallet”, pick MetaMask and say no in the wallet.",
+          "run": [
+            {
+              "note": "The user will refuse the connection",
+              "kind": "refuse",
+              "what": "connect"
+            },
+            {
+              "note": "Open wallet connect options",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Connect Wallet"
+              }
+            },
+            {
+              "note": "Pick MetaMask",
+              "kind": "click",
+              "target": {
+                "text": "MetaMaskInstalled",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "No address is shown: the app is still disconnected.",
+          "expect": {
+            "kind": "hides",
+            "text": "0x"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "No raw error is shown.",
+          "expect": {
+            "kind": "no-error"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Pick MetaMask again and say yes in the wallet.",
+          "run": [
+            {
+              "note": "Close the wallet dialog if it is still open",
+              "optional": true,
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Close",
+                "withinDialog": true
+              }
+            },
+            {
+              "note": "Open wallet connect options",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Connect Wallet"
+              }
+            },
+            {
+              "note": "Pick MetaMask",
+              "kind": "click",
+              "target": {
+                "text": "MetaMaskInstalled",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The connected wallet's shortened address (starting with 0x) is shown.",
+          "expect": {
+            "kind": "shows",
+            "text": "0x",
+            "wait": 15
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_4yk61os1lbtcbl",
+      "name": "Bridge more ETH than held is refused with Insufficient balance",
+      "goal": "A user holding 0.004 ETH on Base Sepolia enters 0.01 ETH, more than they hold, on the Base Sepolia to Arbitrum Sepolia route and is refused with \"Insufficient balance\": Bridge cannot be pressed and the wallet is asked nothing.",
+      "group": "Amounts and quotes",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.01 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.01"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page says Insufficient balance.",
+          "expect": {
+            "kind": "shows",
+            "text": "Insufficient balance"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The Insufficient balance button cannot be pressed.",
+          "expect": {
+            "kind": "button",
+            "name": "Insufficient balance",
+            "is": "disabled"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked for no transaction.",
+          "expect": {
+            "kind": "not-signed",
+            "holds": "eth_sendTransaction"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 84532,
+          "amount": "0.004"
+        }
+      ]
+    },
+    {
+      "id": "test_biht298vndxctf",
+      "name": "Swap 0.01 ETH with no balance is refused",
+      "goal": "A user with no ETH on Ethereum Sepolia enters 0.01 ETH to swap to WETH on Solana Devnet and is refused with \"Insufficient balance\".",
+      "group": "Amounts and quotes",
+      "startPath": "/",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.01 into \"Source amount\" (source is ETH on Ethereum Sepolia, destination is WETH on Solana Devnet)",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.01"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page refuses the swap with \"Insufficient balance\"",
+          "expect": {
+            "kind": "shows",
+            "text": "Insufficient balance"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The \"Insufficient balance\" button is disabled so the swap cannot be submitted",
+          "expect": {
+            "kind": "button",
+            "name": "Insufficient balance",
+            "is": "disabled"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was never asked to sign anything",
+          "expect": {
+            "kind": "not-signed"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_1hvaodxu5374yp",
+      "name": "Huge amount on Base Sepolia to Arbitrum Sepolia is not bridgeable",
+      "goal": "A user on the Base Sepolia to Arbitrum Sepolia route types an amount far beyond what anyone holds (1000000 ETH) and is not offered Bridge; the app says why in plain words and shows no raw error.",
+      "group": "Amounts and quotes",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 1000000 into “Source amount”",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "1000000"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page does not offer a Bridge button",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "hides",
+                "text": "Bridge",
+                "wait": 8
+              },
+              {
+                "kind": "any",
+                "of": [
+                  {
+                    "kind": "button",
+                    "name": "Quote unavailable",
+                    "is": "disabled",
+                    "wait": 8
+                  },
+                  {
+                    "kind": "button",
+                    "name": "Insufficient balance",
+                    "is": "disabled",
+                    "wait": 8
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The app says in plain words why it can't go on",
+          "expect": {
+            "kind": "any",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Insufficient balance",
+                "wait": 8
+              },
+              {
+                "kind": "shows",
+                "text": "Quote unavailable",
+                "wait": 8
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "No raw error is shown",
+          "expect": {
+            "kind": "no-error"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was never asked to sign anything",
+          "expect": {
+            "kind": "not-signed"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_4hb1cr5q8kgjh9",
+      "name": "Typing 0 on Base Sepolia to Arbitrum Sepolia does not offer Bridge",
+      "goal": "A user who types 0 as the amount on the Base Sepolia to Arbitrum Sepolia route is not offered Bridge: the button stays disabled and asks for an amount, and no error is shown.",
+      "group": "Amounts and quotes",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0 into “Source amount”",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The button asks for an amount instead of offering Bridge",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Enter an amount"
+              },
+              {
+                "kind": "hides",
+                "text": "Bridge"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the “Enter an amount” button",
+          "run": [
+            {
+              "note": "Click the \"Enter an amount\" button",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Enter an amount"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Clicking it asks the wallet for nothing",
+          "expect": {
+            "kind": "not-signed"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The button still asks for an amount and no raw error is shown",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Enter an amount"
+              },
+              {
+                "kind": "no-error"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_u13120qtmsmjew",
+      "name": "Type 0.0000001 ETH on Base Sepolia to Arbitrum Sepolia and get a plain answer",
+      "goal": "A user on the Base Sepolia to Arbitrum Sepolia route types a tiny amount, 0.0000001 ETH. The app answers it in plain words (a quote, or a message that the amount is too small for this route), shows no raw error, and the wallet is asked for nothing.",
+      "group": "Amounts and quotes",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.0000001 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.0000001"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page answers in plain words: a quote, or that the quote is unavailable or the amount too small.",
+          "expect": {
+            "kind": "any",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "Quote unavailable",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "too small",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "Minimum",
+                "wait": 15
+              }
+            ],
+            "wait": 15
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "No raw error is shown.",
+          "expect": {
+            "kind": "no-error"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The Bridge button is not offered.",
+          "expect": {
+            "kind": "hides",
+            "text": "Bridge"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked for nothing.",
+          "expect": {
+            "kind": "not-signed"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_0nkmmhceygnn83",
+      "name": "Change the bridge amount from 0.01 to 0.02 ETH and the amount to receive follows",
+      "goal": "A user on the Base Sepolia to Arbitrum Sepolia route types 0.01 ETH and sees the amount to receive, then changes the amount to 0.02 ETH: the amount to receive follows the new amount (a little under 0.02, about twice what it was), and nothing is signed.",
+      "group": "Amounts and quotes",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.01 into “Source amount”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.01"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The amount to receive is a little under 0.01 ETH.",
+          "expect": {
+            "kind": "any",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "0.0099",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "0.0098",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "0.0097",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "0.0096",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "0.0095",
+                "wait": 15
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.02 into “Source amount”, replacing 0.01.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.02"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The amount to receive follows the new amount: a little under 0.02 ETH, about twice what it was.",
+          "expect": {
+            "kind": "any",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "0.0199",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "0.0198",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "0.0197",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "0.0196",
+                "wait": 15
+              },
+              {
+                "kind": "shows",
+                "text": "0.0195",
+                "wait": 15
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Nothing was signed in the wallet.",
+          "expect": {
+            "kind": "not-signed"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page shows no raw error.",
+          "expect": {
+            "kind": "no-error"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_g5m5hkexjo502n",
+      "name": "Disconnected visitor quotes 0.01 ETH Base Sepolia to Arbitrum Sepolia and is asked to connect",
+      "goal": "A visitor who has disconnected their wallet can still type 0.01 ETH on the Base Sepolia to Arbitrum Sepolia route and see the amount to receive, and the button asks them to connect a wallet instead of offering Bridge.",
+      "group": "Amounts and quotes",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the account button showing the shortened wallet address (0x…) in the \"From\" row to open the wallet dialog.",
+          "run": [
+            {
+              "note": "Open the wallet dialog from the From row's account button",
+              "kind": "click",
+              "target": {
+                "css": "main > div > section:nth-of-type(1) > div > div > div:nth-of-type(1) > div:nth-of-type(1) > button"
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Disconnect MetaMask\" in the wallet dialog.",
+          "run": [
+            {
+              "note": "Disconnect the wallet from the wallet \"From\" dialog",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Disconnect MetaMask",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Close\" in the wallet dialog.",
+          "run": [
+            {
+              "note": "Close the wallet dialog after disconnecting",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Close",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The From row offers \"Connect Wallet\" instead of an address",
+          "expect": {
+            "kind": "shows",
+            "text": "Connect Wallet"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0.01 into \"Source amount\".",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Source amount"
+              },
+              "value": "0.01"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page shows a quote (fee and time) for the route after typing the amount",
+          "expect": {
+            "kind": "shows",
+            "text": "Fee $",
+            "wait": 15
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The amount to receive is filled in and is a little under the 0.01 sent (starts with 0.009)",
+          "expect": {
+            "kind": "shows",
+            "text": "0.009",
+            "wait": 15
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The main button asks to connect a wallet and is enabled",
+          "expect": {
+            "kind": "button",
+            "name": "Connect source wallet",
+            "is": "enabled"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page does not offer Bridge",
+          "expect": {
+            "kind": "hides",
+            "text": "Bridge"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "No wallet transaction was requested and nothing raw is shown",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "not-signed",
+                "holds": "eth_sendTransaction"
+              },
+              {
+                "kind": "no-error"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_agbzdl53l6zg5d",
+      "name": "EVM address typed as Solana Devnet recipient is not kept",
+      "goal": "A user who types an 0x address into the Solana Devnet recipient field and closes the dialog still sees \"Add Recipient\", with no recipient set.",
+      "group": "Saying no in the wallet",
+      "startPath": "/",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the \"Add Recipient\" button on the swap card",
+          "run": [
+            {
+              "note": "Open the Add Recipient dialog on the swap card",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Add Recipient"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The recipient dialog asks for a Solana Devnet address",
+          "expect": {
+            "kind": "shows",
+            "text": "Wallet \"To\"",
+            "dialog": true
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0x79B4B0892f9Cf401B1c3b56a2a11D00924d8CCa4 into the \"Enter a Solana Devnet address\" field",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Enter a Solana Devnet address",
+                "near": "Paste",
+                "withinDialog": true
+              },
+              "value": "0x79B4B0892f9Cf401B1c3b56a2a11D00924d8CCa4"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Confirm stays disabled for an 0x address",
+          "expect": {
+            "kind": "button",
+            "name": "Confirm",
+            "is": "disabled",
+            "dialog": true
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Close\" in the dialog",
+          "run": [
+            {
+              "note": "Close the Wallet \"To\" dialog",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Close",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The swap card still shows \"Add Recipient\" because no recipient was set",
+          "expect": {
+            "kind": "button",
+            "name": "Add Recipient",
+            "is": "enabled"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The 0x address is not shown as the recipient",
+          "expect": {
+            "kind": "hides",
+            "text": "0x79B4B0...8CCa4"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_s3fvtthjx8rcmn",
+      "name": "Invalid recipient on Base Sepolia to Arbitrum Sepolia can't be confirmed",
+      "goal": "A user on the Base Sepolia to Arbitrum Sepolia route tries to set a recipient that is not an address (the text hello, then 0x1234): Confirm stays disabled, and after closing the dialog no recipient is set.",
+      "group": "Recipient",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the wallet address button (0x84bb95...1ABA1) under “To”, next to the destination amount, to open the Wallet “To” dialog.",
+          "run": [
+            {
+              "note": "Open the Wallet \"To\" dialog from the address button under \"To\"",
+              "kind": "click",
+              "target": {
+                "css": "main > div > section:nth-of-type(2) > div > div > div:nth-of-type(1) > div:nth-of-type(1) > button"
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type hello into “Enter an Arbitrum Sepolia address”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Enter an Arbitrum Sepolia address",
+                "near": "Paste",
+                "withinDialog": true
+              },
+              "value": "hello"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Confirm is disabled for the text hello.",
+          "expect": {
+            "kind": "button",
+            "name": "Confirm",
+            "is": "disabled",
+            "dialog": true
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Type 0x1234 into “Enter an Arbitrum Sepolia address”.",
+          "run": [
+            {
+              "kind": "fill",
+              "target": {
+                "role": "textbox",
+                "name": "Enter an Arbitrum Sepolia address",
+                "near": "Paste",
+                "withinDialog": true
+              },
+              "value": "0x1234"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "Confirm is still disabled for the short value 0x1234.",
+          "expect": {
+            "kind": "button",
+            "name": "Confirm",
+            "is": "disabled",
+            "dialog": true
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Close” in the Wallet “To” dialog.",
+          "run": [
+            {
+              "note": "Close the Wallet \"To\" dialog",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Close",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The dialog is closed and no recipient was set: the page does not show the rejected text 0x1234 as the recipient.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "hides",
+                "text": "Wallet \"To\""
+              },
+              {
+                "kind": "hides",
+                "text": "0x1234"
+              }
+            ]
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page does not show hello as the recipient either.",
+          "expect": {
+            "kind": "hides",
+            "text": "hello"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_53674qx1b9c2q1",
+      "name": "Switch from Testnet to Mainnet",
+      "goal": "Check that in the upper left side if you find the testnet/mainnet picker and you click on mainnet it redirects to app.axelar.network",
+      "startPath": "/",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Open the Testnet/Mainnet picker in the upper left and choose \"Mainnet\"",
+          "run": [
+            {
+              "note": "Open the Testnet/Mainnet picker in the upper left",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Testnet"
+              }
+            },
+            {
+              "note": "Choose Mainnet in the picker",
+              "kind": "click",
+              "target": {
+                "role": "option",
+                "name": "Mainnet"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The browser is on app.axelar.network, not testnet",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "url",
+                "contains": "https://app.axelar.network",
+                "wait": 10
+              },
+              {
+                "kind": "hides",
+                "text": "Testnet"
+              }
+            ]
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_3o98i3n37t490m",
+      "name": "Disconnect wallet and stay disconnected after reload",
+      "goal": "A connected user opens the wallet menu and disconnects the wallet: the app goes back to offering Connect Wallet, the address is no longer shown, and after a reload of the page they are still disconnected.",
+      "group": "Wallet connection",
+      "startPath": "/",
+      "values": {},
+      "steps": [
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form shows the connected wallet's balance.",
+          "expect": {
+            "kind": "shows",
+            "text": "Balance:"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click the wallet button in the header or form that shows the connected address.",
+          "run": [
+            {
+              "note": "Open the wallet menu showing the connected address",
+              "kind": "click",
+              "target": {
+                "css": "main > div > section:nth-of-type(1) > div > div > div:nth-of-type(1) > div:nth-of-type(1) > button"
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Disconnect MetaMask” in the wallet dialog.",
+          "run": [
+            {
+              "note": "Disconnect MetaMask in wallet dialog",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Disconnect MetaMask",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click “Close” in the wallet dialog.",
+          "run": [
+            {
+              "note": "Close the wallet dialog after disconnecting",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Close",
+                "withinDialog": true
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The header offers “Connect Wallet” again.",
+          "expect": {
+            "kind": "button",
+            "name": "Connect Wallet",
+            "is": "enabled"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The connected wallet balance is no longer shown.",
+          "expect": {
+            "kind": "hides",
+            "text": "Balance:"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Reload the page.",
+          "run": [
+            {
+              "note": "Reload is line 7; the page is already at the app, no reload needed beyond this",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Connect Wallet"
+              }
+            },
+            {
+              "kind": "reload"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "After reload the header still offers “Connect Wallet”.",
+          "expect": {
+            "kind": "button",
+            "name": "Connect Wallet",
+            "is": "enabled"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "After reload the connected wallet balance is not shown.",
+          "expect": {
+            "kind": "hides",
+            "text": "Balance:"
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "test_h3o0t3syqz1o6c",
+      "name": "Reload keeps wallet connected on Base Sepolia route",
+      "goal": "A connected user on the Base Sepolia to Arbitrum Sepolia ETH route reloads the page: they are still connected, the form still shows their wallet balance and does not offer Connect Wallet, and the wallet was not asked to connect a second time.",
+      "group": "Wallet connection",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form shows the wallet address and a Balance before reloading.",
+          "expect": {
+            "kind": "all",
+            "of": [
+              {
+                "kind": "shows",
+                "text": "0x",
+                "row": "From"
+              },
+              {
+                "kind": "shows",
+                "text": "Balance:"
+              }
+            ]
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Reload the page.",
+          "run": [
+            {
+              "kind": "reload"
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet address is still shown as connected.",
+          "expect": {
+            "kind": "shows",
+            "text": "0x",
+            "wait": 10
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The form still shows the wallet Balance.",
+          "expect": {
+            "kind": "shows",
+            "text": "Balance:"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The page does not offer Connect Wallet.",
+          "expect": {
+            "kind": "hides",
+            "text": "Connect Wallet"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was not asked to connect again.",
+          "expect": {
+            "kind": "not-signed",
+            "holds": "eth_requestAccounts",
+            "latest": true
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": []
+    },
+    {
+      "id": "bridge-max-eth-from-base-sepolia-to-arbitrum-sepolia",
+      "name": "Bridge Max ETH from Base Sepolia to Arbitrum Sepolia",
+      "goal": "A user holding 0.002 ETH on Base Sepolia presses Max on the amount to send and bridges what Max fills in to Arbitrum Sepolia: the amount filled in is most of the balance, the wallet is asked for one transaction, it is mined, and the swap page says Completed.",
+      "startPath": "/bridge/arbitrum-sepolia?fromChainId=base-sepolia&fromCurrency=eth&toCurrency=eth",
+      "values": {},
+      "steps": [
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Max\" next to the source amount.",
+          "run": [
+            {
+              "note": "Click Max next to the source amount",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Max"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The source amount field shows 0.002, the full balance.",
+          "expect": {
+            "kind": "shows",
+            "text": "0.002"
+          }
+        },
+        {
+          "type": "action",
+          "by": "code",
+          "do": "Click \"Bridge\" and approve the wallet request.",
+          "run": [
+            {
+              "note": "Start the bridge",
+              "kind": "click",
+              "target": {
+                "role": "button",
+                "name": "Bridge"
+              }
+            },
+            {
+              "note": "Approve eth_sendTransaction to 0x57f3…0245",
+              "kind": "wallet",
+              "respond": "approve",
+              "expect": {
+                "kind": "transaction",
+                "to": "0x57f3a1305010d7c88a83d48f00d7e2b80e990245",
+                "functionName": "0xb69eb664"
+              }
+            }
+          ]
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The wallet was asked for one bridge transaction.",
+          "expect": {
+            "kind": "signed",
+            "holds": "eth_sendTransaction",
+            "was": "approved"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The transaction was mined.",
+          "expect": {
+            "kind": "mined"
+          }
+        },
+        {
+          "type": "check",
+          "by": "code",
+          "claim": "The swap page says Completed.",
+          "expect": {
+            "kind": "shows",
+            "text": "Completed",
+            "wait": 90
+          }
+        }
+      ],
+      "cleanup": [],
+      "fund": [
+        {
+          "chainId": 84532,
+          "amount": "0.002"
+        }
+      ],
+      "group": "Bridging ETH"
+    }
+  ]
+}
