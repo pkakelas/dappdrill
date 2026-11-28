@@ -7,13 +7,14 @@ import { repairCommand } from "../src/commands/repair.js";
 import { TestsFile, UsageError } from "../src/files.js";
 
 const click = (name: string) => ({ kind: "click", target: { role: "button", name } });
-const asked = vi.hoisted(() => ({ testIds: undefined as string[] | undefined, edit: undefined as (() => Promise<void>) | undefined }));
+const asked = vi.hoisted(() => ({ testIds: undefined as string[] | undefined, wallets: [] as (string | undefined)[], edit: undefined as (() => Promise<void>) | undefined }));
 
 vi.mock("@dappdrill/engine/fake", () => ({
   loadEngine: async () => ({
     // Every line that isn't code is written as code, except in a test named "Borrow", which can't be repaired.
     repairSuite: async ({ suite, testIds }: { suite: Suite; testIds?: string[] }, _sink: unknown, progress: { onStart?: (id: string) => void; onTest?: (done: { testId: string; test?: Test; why?: string }) => Promise<void> | void }) => {
       asked.testIds = testIds;
+      asked.wallets = suite.tests.map((t) => t.wallet);
       await asked.edit?.();
       const tests = [];
       for (const t of suite.tests.filter((t) => (testIds ? testIds.includes(t.id) : t.steps.some((line) => line.by === "llm")))) {
@@ -22,17 +23,21 @@ vi.mock("@dappdrill/engine/fake", () => ({
         await progress.onTest?.(done);
         tests.push(done);
       }
-      const setup = suite.setup && { ...suite.setup, steps: suite.setup.steps.map((line) => ({ type: "action" as const, by: "code" as const, do: line.do, run: [click("Connect")] })) };
-      return { setup, tests, costUsd: 0.2, durationMs: 10 };
+      // The setup of a test's wallet is recorded under that wallet, the default's at the top.
+      const record = (part: Suite["setup"]) => part && { ...part, steps: part.steps.map((line) => ({ type: "action" as const, by: "code" as const, do: line.do, run: [click("Connect")] })) };
+      const others = [...new Set(suite.tests.flatMap((t) => (t.wallet && t.wallet !== "builtin" ? [t.wallet] : [])))];
+      const wallets = others.length ? Object.fromEntries(others.map((w) => [w, { setup: record(suite.wallets?.[w]?.setup ?? suite.setup) }])) : undefined;
+      const setup = suite.tests.some((t) => !t.wallet || t.wallet === "builtin") ? record(suite.setup) : undefined;
+      return { setup, wallets, tests, costUsd: 0.2, durationMs: 10 };
     },
   }),
 }));
 
 const test = (id: string, name: string, by: "code" | "llm" = "llm") => ({ id, name, goal: `${name}.`, steps: [by === "llm" ? { type: "action", by, do: `Click ${name}` } : { type: "action", by, do: `Click ${name}`, run: [click(name)] }] });
 
-async function saved(tests: object[]): Promise<string> {
+async function saved(tests: object[], more: object = {}): Promise<string> {
   const path = join(await mkdtemp(join(tmpdir(), "dappdrill-")), "tests.json");
-  await writeFile(path, JSON.stringify({ url: "https://app.example", setup: { startPath: "/", steps: [{ type: "action", by: "llm", do: "Connect the wallet" }] }, tests }));
+  await writeFile(path, JSON.stringify({ url: "https://app.example", setup: { startPath: "/", steps: [{ type: "action", by: "llm", do: "Connect the wallet" }] }, tests, ...more }));
   return path;
 }
 
@@ -87,5 +92,27 @@ describe("repairCommand", () => {
     expect(code).toBe(2);
     expect(file.tests[0]?.steps[0]).toMatchObject({ by: "llm", do: "Click Deposit twice" });
     expect(file.tests[1]?.steps[0]?.by).toBe("code");
+  });
+});
+
+describe("repairCommand with another wallet", () => {
+  const rabbySetup = { startPath: "/", steps: [{ type: "action", by: "llm", do: "Connect the wallet (it is listed as Rabby)" }] };
+
+  it("keeps what was recorded for a wallet under it, and leaves the default's setup alone", async () => {
+    const path = await saved([{ ...test("test_1", "Deposit", "code"), wallet: "rabby" }], { wallets: { rabby: { setup: rabbySetup } } });
+    const { code, file } = await repair(path);
+    expect(code).toBe(0);
+    expect(file.setup?.steps[0]).toMatchObject({ by: "llm", do: "Connect the wallet" });
+    expect(file.wallets?.rabby?.setup?.steps[0]).toMatchObject({ by: "code", do: "Connect the wallet (it is listed as Rabby)", run: [click("Connect")] });
+    expect(file.tests[0]?.wallet).toBe("rabby");
+  });
+
+  it("repairs every test as it runs with --wallet, and each test keeps its own wallet", async () => {
+    const path = await saved([test("test_1", "Deposit"), { ...test("test_2", "Withdraw"), wallet: "trust" }]);
+    const { file } = await repair(path, { wallet: "coinbase" });
+    expect(asked.wallets).toEqual(["coinbase", "coinbase"]);
+    expect(file.setup?.steps[0]?.by).toBe("llm");
+    expect(file.wallets?.coinbase?.setup?.steps[0]?.by).toBe("code");
+    expect(file.tests.map((t) => [t.wallet, t.steps[0]?.by])).toEqual([[undefined, "code"], ["trust", "code"]]);
   });
 });

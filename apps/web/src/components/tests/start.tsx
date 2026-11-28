@@ -1,8 +1,8 @@
-import { chainName, type WalletProfileId } from "@dappdrill/core";
+import { chainName, WALLET_NAME, type WalletProfileId } from "@dappdrill/core";
 import { makeTestsAction } from "@/actions/tests";
 import { SitePreview } from "@/components/site-preview";
 import { SubmitButton } from "@/components/submit-button";
-import { ChainIcon, WALLET_NAME, WalletIcon } from "@/components/web3-icons";
+import { ChainIcon, WalletIcon } from "@/components/web3-icons";
 import { hostFromUrl } from "@/lib/format";
 import type { SiteInfo } from "@/lib/site";
 import { AddTest } from "./add-test";

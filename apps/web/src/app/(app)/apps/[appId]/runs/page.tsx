@@ -1,3 +1,4 @@
+import { WALLET_NAME } from "@dappdrill/core";
 import { db, listBatches, makes, runHistory, type Batch } from "@dappdrill/db";
 import { desc, eq } from "drizzle-orm";
 import { ListPlus, Wrench } from "lucide-react";
@@ -39,7 +40,12 @@ function foldProofs(batches: Batch[], made: MakeRow[]): Batch[] {
 /** What generating came to: the tests made ready, the bugs found, what we couldn't write a test for. For a repair, how many of its tests it repaired. */
 function outcome(m: MakeRow): string {
   const repair = m.state.repair;
-  if (repair) return repair.tests.length > 0 ? `${repair.tests.filter((t) => t.status === "repaired").length} of ${plural(repair.tests.length, "test")} repaired` : "The setup repaired";
+  if (repair) {
+    if (repair.tests.length > 0) return `${repair.tests.filter((t) => t.status === "repaired").length} of ${plural(repair.tests.length, "test")} repaired`;
+    // Only another wallet's own setup, when that is all it recorded.
+    const others = repair.setup || repair.reset ? [] : (repair.wallets ?? []);
+    return others.length > 0 ? `The setup with ${others.map((w) => WALLET_NAME[w]).join(" and ")} repaired` : "The setup repaired";
+  }
   const goals = m.state.goals;
   // A test kept because it fails on a bug is counted as the bug, as the app page counts it.
   const bugs = goals.filter((g) => g.status === "kept" && g.stands === "failed").length;

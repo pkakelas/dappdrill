@@ -1,3 +1,4 @@
+import { WALLET_NAME, WalletId } from "@dappdrill/core";
 import { Command, CommanderError } from "commander";
 import { TESTS_FILE, UsageError } from "./files.js";
 import { makeCommand } from "./commands/make.js";
@@ -10,6 +11,9 @@ Exit codes:
   0  everything passed
   1  a test failed, or a signature was Dangerous (even on a test that passed)
   2  the only problem is a test that couldn't be verified (one that needs repairing says so), a run that was stopped, nothing ran, or DappDrill itself (bad flags, blocked, no tests)`;
+
+/** A test runs with the wallet its "wallet" names in the file, or the DappDrill wallet; --wallet runs them all with one. */
+const WALLET_HELP = `run every test with this wallet instead of its own: ${WalletId.options.map((w) => `${w} (${WALLET_NAME[w]})`).join(", ")}`;
 
 function action<A extends unknown[]>(fn: (...args: A) => Promise<number>) {
   return async (...args: A) => {
@@ -46,6 +50,7 @@ targetOptions(
     .option("--url <url>", "run against this URL instead, e.g. a preview deploy")
     .option("--only <text>", "only tests whose name contains this")
     .option("--at-once <n>", "how many tests run at the same time on new accounts (4 when left out)")
+    .option("--wallet <id>", WALLET_HELP)
     .option("--junit <file>", "write JUnit XML"),
 )
   .addHelpText("after", EXIT_CODES)
@@ -56,7 +61,8 @@ targetOptions(
     .command("repair")
     .description("Write the tests as code again: the lines that aren't code yet, and the ones whose code stopped working. A model does them once and what it did is kept, so this needs ANTHROPIC_API_KEY or the Claude Code login.")
     .argument("[file]", "tests file", TESTS_FILE)
-    .option("--only <text>", "only tests whose name contains this"),
+    .option("--only <text>", "only tests whose name contains this")
+    .option("--wallet <id>", WALLET_HELP),
 )
   .addHelpText("after", "\nExits 0 when everything that needed repairing was repaired, 2 when a test was left as it is.")
   .action(action((file: string, flags) => repairCommand(file, flags)));

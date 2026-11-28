@@ -1,14 +1,14 @@
 "use server";
 
-import { sentence, Test, type Action, type Check, type Fund } from "@dappdrill/core";
-import { accountOf, addTest, appTests, db, makes, queueRepair, queueRuns, repairAsk, settledRuns, testOf, testRuns, tests, touched, type apps, type Trigger } from "@dappdrill/db";
+import { DEFAULT_WALLET, sentence, Test, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
+import { accountOf, addCopies, addTest, appTests, db, makes, nameTests, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type Trigger } from "@dappdrill/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { enqueue } from "@/lib/jobs";
 import { NO_PAYER, readFund, type FundRow } from "@/lib/funds";
-import { isCode, unwritten } from "@/lib/lines";
+import { startUnwritten, unwritten } from "@/lib/lines";
 import { startMake } from "@/lib/make";
 import { looksLikeKey } from "@/lib/secrets";
 import { requireApp } from "@/lib/session";
@@ -214,7 +214,7 @@ export async function stopMakeAction(makeId: string): Promise<void> {
 // ---------------------------------------------------------------- repairing
 
 /**
- * Starts a repair: the setup and the reset are written as code again where they need it, then the tests
+ * Starts a repair: the setups and the resets are written as code again where they need it, then the tests
  * named. With none named, every test whose last result says it needs repairing or that has a line not
  * written as code yet. The tests are run once afterwards.
  */
@@ -232,10 +232,9 @@ export async function repairTestsAction(appId: string, testIds?: string[]): Prom
     );
     const stopped = repairAsk([...settled.values()].flatMap((r) => (r.result ? [{ testId: r.testId, repairable: Boolean(r.result.repairable), steps: r.result.steps }] : [])));
     const waitingOnCode = rows.filter(unwritten).map((t) => t.id);
-    // Every test starts with the setup and the reset, so all of them are run again once those are written.
-    const before = [...(app.suite.setup?.steps ?? []), ...(app.suite.reset?.steps ?? [])];
-    const waiting = before.every(isCode) ? stopped.then : rows.map((t) => t.id);
-    ask = { testIds: [...new Set([...stopped.testIds, ...waitingOnCode])], then: [...new Set([...waiting, ...waitingOnCode])] };
+    // Every test starts with its wallet's setup and reset, so all of that wallet's tests are run again once those are written.
+    const startless = rows.filter((t) => startUnwritten(app.suite, rowWallet(t), true)).map((t) => t.id);
+    ask = { testIds: [...new Set([...stopped.testIds, ...waitingOnCode])], then: [...new Set([...stopped.then, ...startless, ...waitingOnCode])] };
   }
   if (ask.then.length === 0) return { error: "Nothing needs repairing." };
   const repairId = await queueRepair(db(), appId, ask, { userId: user.id });
@@ -289,10 +288,14 @@ export async function saveTestAction(testId: string, input: TestEdit): Promise<{
   });
   const next = Test.safeParse({ ...before, name: edit.name, group: edit.group || undefined, goal: edit.goal, startPath: edit.startPath, steps });
   if (!next.success) return { error: next.error.issues[0]?.message };
-  await db()
-    .update(tests)
-    .set({ name: next.data.name, group: next.data.group ?? null, goal: next.data.goal, startPath: next.data.startPath, steps: next.data.steps, fund: own.fund ?? null, ...touched() })
-    .where(eq(tests.id, testId));
+  await db().transaction(async (tx) => {
+    await tx
+      .update(tests)
+      .set({ goal: next.data.goal, startPath: next.data.startPath, steps: next.data.steps, fund: own.fund ?? null, ...touched() })
+      .where(eq(tests.id, testId));
+    // A test and its copies are one test with several wallets: they keep one name and one group.
+    await nameTests(tx, row.appId, [testId], { name: next.data.name, group: next.data.group ?? null });
+  });
   refresh(row.appId);
   return {};
 }
@@ -310,11 +313,8 @@ export async function groupTestsAction(appId: string, testIds: string[], group: 
   await requireApp(appId);
   const name = Group.safeParse(group);
   if (!name.success) return { error: name.error.issues[0]?.message };
-  if (testIds.length > 0)
-    await db()
-      .update(tests)
-      .set({ group: name.data || null })
-      .where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
+  // Their copies and originals go with them.
+  await nameTests(db(), appId, testIds, { group: name.data || null });
   refresh(appId);
   return {};
 }
@@ -332,7 +332,55 @@ export async function renameGroupAction(appId: string, from: string, to: string)
   return {};
 }
 
-/** Deletes these tests of the app, with their results. */
+// ---------------------------------------------------------------- other wallets
+
+const Brand = WalletProfileId;
+const NO_BRAND = "Pick a wallet to test with.";
+
+/**
+ * Copies of these tests, or of every test of the app, that run with another wallet. None is made where the
+ * test has one already. `runNow` runs the copies made. Returns how many were.
+ */
+export async function addCopiesAction(appId: string, testIds: string[] | "all", wallet: string, runNow = false): Promise<{ made?: number; error?: string }> {
+  await requireApp(appId);
+  const brand = Brand.safeParse(wallet);
+  if (!brand.success) return { error: NO_BRAND };
+  const made = await addCopies(db(), appId, testIds === "all" ? await allIds(appId) : testIds, brand.data);
+  if (runNow)
+    await run(
+      appId,
+      made.map((t) => t.id),
+    );
+  refresh(appId);
+  return { made: made.length };
+}
+
+/** The test with another wallet, opened: its copy for that wallet, made first when it has none. */
+export async function openWithWalletAction(testId: string, wallet: string): Promise<{ error?: string }> {
+  const row = await ownTest(testId);
+  const brand = Brand.safeParse(wallet);
+  if (!brand.success) return { error: NO_BRAND };
+  await addCopies(db(), row.appId, [row.id], brand.data);
+  const original = row.variantOf ?? row.id;
+  const [copy] = await db()
+    .select({ id: tests.id })
+    .from(tests)
+    .where(and(eq(tests.variantOf, original), eq(tests.wallet, brand.data)));
+  refresh(row.appId);
+  redirect(`/apps/${row.appId}/tests/${copy?.id ?? original}`);
+}
+
+/** A copy's steps replaced with its original's as they are now, for when the original was edited or repaired since. */
+export async function takeOriginalStepsAction(testId: string): Promise<{ error?: string }> {
+  const row = await ownTest(testId);
+  if (!(await takeOriginalSteps(db(), testId))) return { error: "The original test was deleted, so there are no steps to take." };
+  refresh(row.appId);
+  return {};
+}
+
+// ---------------------------------------------------------------- deleting
+
+/** Deletes these tests of the app, with their results. A copy outlives its original. */
 export async function deleteTestsAction(appId: string, testIds: string[]): Promise<void> {
   await requireApp(appId);
   if (testIds.length === 0) return;
@@ -353,5 +401,7 @@ export async function deleteTestAction(testId: string): Promise<void> {
     .where(and(eq(testRuns.testId, testId), eq(testRuns.status, "running")));
   await db().delete(tests).where(eq(tests.id, testId));
   refresh(t.appId);
-  redirect(`/apps/${t.appId}`);
+  // Back to the tab of its wallet; the list opens the first tab once that wallet has no tests left.
+  const wallet = rowWallet(t);
+  redirect(wallet === DEFAULT_WALLET ? `/apps/${t.appId}` : `/apps/${t.appId}?wallet=${wallet}`);
 }

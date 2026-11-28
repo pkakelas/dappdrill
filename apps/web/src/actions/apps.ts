@@ -6,8 +6,12 @@ import {
   parseFixedResponse,
   parseStorageEntry,
   CONNECTED,
+  DEFAULT_WALLET,
+  WalletId,
   WalletProfileId,
   chainInfo,
+  startOf,
+  withStart,
   type Action,
   type ChainConfig,
   type FixedResponse,
@@ -24,6 +28,7 @@ import { NO_PAYER, readFund } from "@/lib/funds";
 import { withOwnerHints } from "@/lib/hints";
 import { startMake } from "@/lib/make";
 import { readChainId } from "@/lib/rpc";
+import { LISTED_FIRST } from "@/lib/wallets";
 import { looksLikeKey } from "@/lib/secrets";
 import { can, denied } from "@/lib/permissions";
 import { orgAccess, requireApp, requireUser } from "@/lib/session";
@@ -94,8 +99,6 @@ function readAccount(form: FormData): Account | { error: string } {
   return "error" in fund ? fund : { account, fund };
 }
 
-const DEFAULT_WALLET: WalletProfileId = "metamask";
-
 /** Settings: tells the form which chain an RPC belongs to while the user is still typing. */
 export async function checkRpcAction(input: string): Promise<{ chainId?: number; error?: string }> {
   await requireUser();
@@ -114,8 +117,8 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   if ("error" in a) return a;
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
-  const wallet = WalletProfileId.safeParse(form.get("wallet") ?? DEFAULT_WALLET);
-  if (!wallet.success) return { error: "Choose a primary wallet." };
+  const wallet = WalletProfileId.safeParse(form.get("wallet") ?? LISTED_FIRST);
+  if (!wallet.success) return { error: "Choose the name our wallet goes by in your app." };
   const hints = String(form.get("hints") ?? "").trim().slice(0, 4000);
   const funding = String(form.get("funding") ?? "").trim().slice(0, 1000);
   if (looksLikeKey(hints) || looksLikeKey(funding)) return { error: KEY_IN_TEXT, inline: true };
@@ -132,7 +135,7 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   // On an app that exists, the form's untouched choice (a new account, nothing sent) doesn't replace the saved one.
   const chosen = !existing || key || account.account === "kept" || account.fund.length > 0 ? account : {};
   // The form's untouched wallet doesn't replace the saved one either.
-  const primary = !existing || wallet.data !== DEFAULT_WALLET ? { wallets: [wallet.data] } : {};
+  const primary = !existing || wallet.data !== LISTED_FIRST ? { wallets: [wallet.data] } : {};
 
   let appId = existing?.id;
   if (!existing) {
@@ -206,8 +209,9 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   // One entry per chain, and an RPC the user gave beats ours.
   const chains = [...new Map([...known, ...others].map((c) => [c.id, c])).values()];
 
-  const wallets = form.getAll("wallet").map((w) => WalletProfileId.safeParse(w)).flatMap((r) => (r.success ? [r.data] : []));
-  if (wallets.length === 0) return { error: "Pick at least one wallet." };
+  // Our wallet goes by one name in the app; another wallet is tested with copies of the tests.
+  const listed = WalletProfileId.safeParse(form.get("wallet"));
+  if (!listed.success) return { error: "Choose the name our wallet goes by in your app." };
 
   const key = keyIn ? readKey(keyIn) : removeKey ? { liveKeyEnc: null, liveKeyAddress: null } : undefined;
   if (key && "error" in key) return key;
@@ -243,7 +247,7 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
 
   const settings: AppSettings = {
     ...app.settings,
-    wallets,
+    wallets: [listed.data],
     chains,
     ...account,
     funding: funding || undefined,
@@ -291,25 +295,29 @@ const SetupEdit = z.object({
 
 /**
  * The setup: what is done once before the tests, so each starts as a user who is already in. Or the
- * reset (`which`): what is done before each test on a kept account, to put it back. A line whose words
- * didn't change keeps its code; a new one isn't code until the next repair writes it. With no lines
- * there is no setup (every test starts from a fresh visit), or no reset.
+ * reset (`which`): what is done before each test on a kept account, to put it back. Both are the default
+ * wallet's unless `wallet` names another, whose tests then start their own way. A line whose words didn't
+ * change keeps its code; a new one isn't code until the next repair writes it. With no lines there is no
+ * setup (every test starts from a fresh visit) or no reset, and another wallet's tests start as the
+ * default wallet's do again.
  */
-export async function saveSetupAction(appId: string, input: z.input<typeof SetupEdit>, which: "setup" | "reset" = "setup"): Promise<{ error?: string }> {
+export async function saveSetupAction(appId: string, input: z.input<typeof SetupEdit>, which: "setup" | "reset" = "setup", wallet: string = DEFAULT_WALLET): Promise<{ error?: string }> {
   const { role } = await requireApp(appId);
   if (!can(role, "apps.manage")) return { error: denied("apps.manage") };
   const e = SetupEdit.safeParse(input);
   if (!e.success) return { error: e.error.issues[0]?.message };
+  const w = WalletId.safeParse(wallet);
+  if (!w.success) return { error: "Pick a wallet." };
   if (e.data.steps.some(looksLikeKey)) return { error: "A line looks like a private key. Take it out: this text isn't encrypted." };
   await updateApp(db(), appId, ({ suite }) => {
-    const old = suite[which];
+    // What the wallet's tests start from now, its own or the default's: its recordings carry over.
+    const old = startOf(suite, w.data)[which];
     const kept = old?.startPath === e.data.startPath ? [...old.steps] : [];
     const steps = e.data.steps.map((text): Action => {
       const same = kept.findIndex((line) => line.do === text);
       return same >= 0 ? kept.splice(same, 1)[0]! : { type: "action", by: "code", do: text, run: [] };
     });
-    const { [which]: _gone, ...rest } = suite;
-    return { suite: steps.length ? { ...rest, [which]: { startPath: e.data.startPath, steps } } : rest };
+    return { suite: withStart(suite, w.data, { [which]: steps.length ? { startPath: e.data.startPath, steps } : undefined }) };
   });
   revalidatePath(`/apps/${appId}`, "layout");
   return {};

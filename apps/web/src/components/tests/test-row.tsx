@@ -2,16 +2,19 @@
 
 import { Bug, ChevronDown, Copy, Ellipsis, Globe, Group, Pencil, SquareArrowOutUpRight, Trash2, Wrench } from "lucide-react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { duplicateTestAction, repairTestsAction } from "@/actions/tests";
+import { addCopiesAction, duplicateTestAction, repairTestsAction } from "@/actions/tests";
 import { cx } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { walletsLeft } from "@/lib/wallets";
 import { RunButton } from "./run-button";
 import { StateMark } from "./status";
 import type { TestItem } from "./test-item";
 import { TestOpened } from "./test-opened";
+import { WalletSubmenu } from "./wallet-picker";
 
 /** Where a pointer can rest on a line, what can be done with it takes the place of its time; elsewhere both show. */
 const GIVES_WAY = "transition-opacity [@media(hover:hover)]:group-hover/test:opacity-0 [@media(hover:hover)]:group-has-[[data-acts]_:focus-visible]/test:opacity-0 [@media(hover:hover)]:group-has-[[data-acts]_[data-state=open]]/test:opacity-0";
@@ -65,6 +68,7 @@ export function TestRow({
 }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
+  const router = useRouter();
   const repair = item.stands === "repair";
   const active = Boolean(item.now);
   const href = `/apps/${appId}/tests/${item.id}`;
@@ -134,6 +138,18 @@ export function TestRow({
                     <Copy aria-hidden="true" />
                     Duplicate
                   </DropdownMenuItem>
+                  <WalletSubmenu
+                    left={walletsLeft([item.has])}
+                    disabled={pending}
+                    onPick={(wallet) =>
+                      start(async () => {
+                        // The copy is listed under its wallet, so that is where the list goes.
+                        const r = await addCopiesAction(appId, [item.id], wallet);
+                        setError(r.error);
+                        if (!r.error) router.push(`/apps/${appId}?wallet=${wallet}`);
+                      })
+                    }
+                  />
                   <DropdownMenuItem onSelect={onMove}>
                     <Group aria-hidden="true" />
                     Move to a group

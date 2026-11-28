@@ -1,9 +1,10 @@
-import { formatFixedResponse } from "@dappdrill/core";
-import { accountOf, db, isMake, makes } from "@dappdrill/db";
+import { DEFAULT_WALLET, formatFixedResponse, WALLET_NAME, WalletId } from "@dappdrill/core";
+import { accountOf, db, isMake, makes, tests } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import { X } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { Fragment } from "react";
 import { deleteAppAction, removeNoteAction } from "@/actions/apps";
 import { ConfirmButton } from "@/components/confirm-button";
 import { SettingsForm } from "@/components/settings-form";
@@ -18,6 +19,7 @@ import { isHostVerified } from "@/lib/domains";
 import { timeAgo } from "@/lib/format";
 import { ownerHints } from "@/lib/hints";
 import { isCode } from "@/lib/lines";
+import { LISTED_FIRST } from "@/lib/wallets";
 import { can } from "@/lib/permissions";
 import { requireApp } from "@/lib/session";
 
@@ -27,19 +29,22 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
   const { appId } = await params;
   const { app, role } = await requireApp(appId);
   const manage = can(role, "apps.manage");
-  const [verified, [seen]] = await Promise.all([
+  const [verified, [seen], used] = await Promise.all([
     isHostVerified(app.organizationId, app.host),
     db().select({ id: makes.id, status: makes.status, state: makes.state, finishedAt: makes.finishedAt, createdAt: makes.createdAt }).from(makes).where(and(eq(makes.appId, app.id), isMake)).orderBy(desc(makes.createdAt)).limit(1),
+    db().selectDistinct({ wallet: tests.wallet }).from(tests).where(eq(tests.appId, app.id)),
   ]);
   // What our browser last saw there: the look's last picture, or a goal's.
   const making = seen?.status === "queued" || seen?.status === "running";
   const frame = seen ? artifactUrl("makes", seen.id, seen.state.frame ?? seen.state.goals.findLast((g) => g.frame)?.frame) : null;
   const lines = (part: typeof app.suite.setup) => part && { startPath: part.startPath, steps: part.steps.map((s) => ({ text: s.do, code: isCode(s) })) };
   const kept = accountOf(app) === "kept";
+  // Every other wallet the tests run with, or that has a start of its own, gets the same two sections.
+  const others = WalletId.options.filter((w) => w !== DEFAULT_WALLET && (used.some((u) => u.wallet === w) || app.suite.wallets?.[w]?.setup || app.suite.wallets?.[w]?.reset));
   // What the look and the maker wrote down about the app. The owner's own answers are in the form above.
   const learned = app.suite.notes.filter((n) => n.from !== "owner");
   // A chain we know has a chip. Any other shows with its RPC URL.
-  const others = app.settings.chains.filter((c) => !CHAINS.some((k) => k.id === c.id && k.rpcUrl === c.rpcUrl));
+  const otherChains = app.settings.chains.filter((c) => !CHAINS.some((k) => k.id === c.id && k.rpcUrl === c.rpcUrl));
 
   return (
     <div className="page flex flex-col">
@@ -54,9 +59,9 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
           hints: ownerHints(app.suite.notes),
           funding: app.settings.funding ?? "",
           signing: app.suite.signing,
-          chains: app.settings.chains.filter((c) => !others.includes(c)).map((c) => c.id),
-          otherChains: others.map((c) => ({ rpcUrl: c.rpcUrl, chainId: c.id })),
-          wallets: app.settings.wallets,
+          chains: app.settings.chains.filter((c) => !otherChains.includes(c)).map((c) => c.id),
+          otherChains: otherChains.map((c) => ({ rpcUrl: c.rpcUrl, chainId: c.id })),
+          wallet: app.settings.wallets[0] ?? LISTED_FIRST,
           account: accountOf(app),
           fund: (app.settings.fund ?? []).map(({ chainId, token, amount }) => ({ chainId, token, amount })),
           keyAddress: app.liveKeyAddress,
@@ -73,7 +78,12 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
       />
 
       {/* The app page links here as #setup. */}
-      <SettingsSection id="setup" title="Setup" hint="What every test needs first, like connecting the wallet or signing in. Tests start where it ends, so they don't repeat it.">
+      {/* Once tests run with other wallets too, each setup says which wallet it is for. */}
+      <SettingsSection
+        id="setup"
+        title={others.length ? `Setup with the ${WALLET_NAME[DEFAULT_WALLET]}` : "Setup"}
+        hint="What every test needs first, like connecting the wallet or signing in. Tests start where it ends, so they don't repeat it."
+      >
         <SetupEditor appId={app.id} setup={lines(app.suite.setup)} canEdit={manage} />
       </SettingsSection>
 
@@ -81,12 +91,32 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
       {(kept || app.suite.reset) && (
         <SettingsSection
           id="reset"
-          title="Before each test"
+          title={others.length ? `Before each test with the ${WALLET_NAME[DEFAULT_WALLET]}` : "Before each test"}
           hint={kept ? "What puts the kept account back, like cancelling every open order. It is done before each test, so no test starts with what another left behind." : "Only done on a kept account. This app uses a new account for every test, so these steps are left out."}
         >
           <SetupEditor appId={app.id} which="reset" setup={lines(app.suite.reset)} canEdit={manage} />
         </SettingsSection>
       )}
+
+      {others.map((w) => {
+        const own = app.suite.wallets?.[w];
+        return (
+          <Fragment key={w}>
+            <SettingsSection id={`setup-${w}`} title={`Setup with ${WALLET_NAME[w]}`} hint={`What every test with ${WALLET_NAME[w]} needs first. Its way into your app can differ, like the name it is picked by.`}>
+              <SetupEditor appId={app.id} wallet={w} shared={!own?.setup} setup={lines(own?.setup ?? app.suite.setup)} canEdit={manage} />
+            </SettingsSection>
+            {(kept || own?.reset) && (
+              <SettingsSection
+                id={`reset-${w}`}
+                title={`Before each test with ${WALLET_NAME[w]}`}
+                hint={kept ? `What puts the kept account back before each test with ${WALLET_NAME[w]}.` : "Only done on a kept account. This app uses a new account for every test, so these steps are left out."}
+              >
+                <SetupEditor appId={app.id} which="reset" wallet={w} shared={!own?.reset} setup={lines(own?.reset ?? app.suite.reset)} canEdit={manage} />
+              </SettingsSection>
+            )}
+          </Fragment>
+        );
+      })}
 
       {learned.length > 0 && (
         <SettingsSection id="learned" title="What DappDrill learned" hint="Written down while exploring the app and generating tests, and read each time a test is generated or repaired. Take out any that are wrong.">

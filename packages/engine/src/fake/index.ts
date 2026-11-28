@@ -10,12 +10,15 @@
  * too big is kept with a check that isn't code yet: a run stops there and asks for a repair, and a
  * repair writes it.
  *
+ * Tests of another wallet than the default run after the default's, from their own setup: one that isn't
+ * code yet (a wallet the app lists under its own name) ends them Couldn't verify until a repair records it.
+ *
  * Selected with DAPPDRILL_FAKE_ENGINE=1. DAPPDRILL_FAKE_DELAY_MS sets the pace (default 100).
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { isCode, LineResult, newId, nowIso, sentence, Test, type Action, type ChainConfig, type Check, type DrillEventSink, type DrillTarget, type SigningReview, type Suite, type TestResult } from "@dappdrill/core";
+import { DEFAULT_WALLET, isCode, LineResult, newId, nowIso, sentence, startOf, suiteFor, Test, WALLET_NAME, walletOf, walletsOf, type Action, type ChainConfig, type Check, type DrillEventSink, type DrillTarget, type Part, type SigningReview, type Start, type Suite, type TestResult, type WalletId } from "@dappdrill/core";
 import type * as api from "../api.js";
 import { makeEach, TOGETHER } from "../make/each.js";
 import { stripedPng } from "./png.js";
@@ -171,6 +174,12 @@ const goingOn = (input: api.RunSuiteInput, sink: DrillEventSink): Going => ({ di
 
 const NOT_CODE = "This line isn't written as code yet.";
 
+/** The name the app lists a wallet under: the default one passes for the wallet the app is told it is. */
+const listedName = (target: DrillTarget, wallet: WalletId) => WALLET_NAME[wallet === DEFAULT_WALLET ? (target.wallets[0] ?? "metamask") : wallet];
+
+/** What doing a setup line looks like in the browser. */
+const connected = (target: DrillTarget, wallet: WalletId) => ["Clicked Connect wallet", `Chose ${listedName(target, wallet)}`];
+
 /** The reset's lines before a test, on a kept account whose suite has one. */
 const resetOf = (input: Pick<api.RunSuiteInput, "target" | "suite">): LineResult[] =>
   input.target.account === "kept" ? (input.suite.reset?.steps ?? []).map((line) => LineResult.parse({ status: "pass", by: "code", did: [`Did: ${sentence(line)}`], durationMs: 300 })) : [];
@@ -208,7 +217,7 @@ async function run(test: Test, ends: Canned["ends"], going: Going, onLine?: (ind
   }
   const signs = /deposit|withdraw|claim/i.test(test.name) && !/more than|reject/i.test(test.name);
   const signingReviews = signs ? [review(test, ends === "dangerous")] : [];
-  const base = { testId: test.id, steps, values: {}, cleanup: [], reset: resetOf(going), signingReviews, rerun: false, durationMs: Date.now() - t0, costUsd: 0 };
+  const base = { testId: test.id, wallet: { id: walletOf(test) }, steps, values: {}, cleanup: [], reset: resetOf(going), signingReviews, rerun: false, durationMs: Date.now() - t0, costUsd: 0 };
   if (stopsAt >= 0) return { ...base, outcome: "unverified", reason: `“${sentence(test.steps[stopsAt]!)}”: ${NOT_CODE}`, repairable: true };
   const reason =
     ends === "fails"
@@ -273,7 +282,7 @@ async function look(input: api.RunSuiteInput, sink: DrillEventSink, say: (text: 
     problems: have.size ? [] : [TOTAL],
     chains: chainsOf(input.target),
     // The look does the setup with a model where it has no recording, and hands back what it did.
-    setup: input.suite.setup?.steps.map((line) => LineResult.parse({ status: "pass", by: line.by, did: ["Clicked Connect wallet", "Chose MetaMask"], recorded: isCode(line) ? undefined : (written(line) as Extract<Action, { by: "code" }>).run })),
+    setup: input.suite.setup?.steps.map((line) => LineResult.parse({ status: "pass", by: line.by, did: connected(input.target, DEFAULT_WALLET), recorded: isCode(line) ? undefined : (written(line) as Extract<Action, { by: "code" }>).run })),
     costUsd: 0.9,
     durationMs: Date.now() - t0,
   };
@@ -291,65 +300,83 @@ const makeTests: Engine["makeTests"] = async (input, sink = () => {}, progress =
 
 const runSuite: Engine["runSuite"] = async (input, sink = () => {}, progress = {}) => {
   const t0 = Date.now();
-  const going = goingOn(input, sink);
   await sink({ type: "chains", chains: chainsOf(input.target) });
-  const setup = setupOf(input.suite);
-  for (const [i, line] of (setup ?? []).entries()) {
-    await beat(input.signal, 3);
-    progress.onLine?.(undefined, i, line);
-  }
   const tests: TestResult[] = [];
-  // A setup that stops on a line that isn't code leaves every test where a repair can pick it up.
-  const stuck = setup?.some((line) => line.status !== "pass");
-  for (const test of input.suite.tests) {
-    if (stuck) {
-      tests.push({ testId: test.id, outcome: "unverified", reason: `The setup didn't finish. ${NOT_CODE}`, steps: test.steps.map(() => LineResult.parse({ status: "skipped", by: "code" })), values: {}, cleanup: [], reset: [], repairable: true, signingReviews: [], rerun: false, durationMs: 0, costUsd: 0 });
-      progress.onTest?.(tests.at(-1)!);
-      continue;
+  let first: LineResult[] | undefined;
+  // The tests of each wallet from that wallet's setup, the default's first.
+  for (const wallet of walletsOf(input.suite)) {
+    const suite = suiteFor(input.suite, wallet);
+    const going = goingOn({ ...input, suite }, sink);
+    const setup = setupOf(suite, input.target, wallet);
+    first ??= setup;
+    for (const [i, line] of (setup ?? []).entries()) {
+      await beat(input.signal, 3);
+      progress.onLine?.(undefined, i, line);
     }
-    const once = () => {
-      progress.onStart?.(test.id);
-      return run(test, endsOf(test), going, (i, r) => progress.onLine?.(test.id, i, r));
-    };
-    let result = await once();
-    if (result.outcome === "failed") {
-      const again = await once();
-      result = { ...again, rerun: true, firstReason: result.reason, durationMs: result.durationMs + again.durationMs, costUsd: result.costUsd + again.costUsd };
+    // A setup that stops on a line that isn't code leaves every test of the wallet where a repair can pick it up.
+    const stuck = setup?.some((line) => line.status !== "pass");
+    for (const test of suite.tests) {
+      if (stuck) {
+        tests.push({ testId: test.id, wallet: { id: wallet }, outcome: "unverified", reason: `The setup didn't finish. ${NOT_CODE}`, steps: test.steps.map(() => LineResult.parse({ status: "skipped", by: "code" })), values: {}, cleanup: [], reset: [], repairable: true, signingReviews: [], rerun: false, durationMs: 0, costUsd: 0 });
+        progress.onTest?.(tests.at(-1)!);
+        continue;
+      }
+      const once = () => {
+        progress.onStart?.(test.id);
+        return run(test, endsOf(test), going, (i, r) => progress.onLine?.(test.id, i, r));
+      };
+      let result = await once();
+      if (result.outcome === "failed") {
+        const again = await once();
+        result = { ...again, rerun: true, firstReason: result.reason, durationMs: result.durationMs + again.durationMs, costUsd: result.costUsd + again.costUsd };
+      }
+      tests.push(result);
+      progress.onTest?.(result);
     }
-    tests.push(result);
-    progress.onTest?.(result);
   }
-  return { setup, tests, durationMs: Date.now() - t0, costUsd: 0 };
+  return { setup: first, tests, durationMs: Date.now() - t0, costUsd: 0 };
 };
 
 /** The setup's lines as a run does them: it stops at the first that isn't code. */
-function setupOf(suite: Suite): LineResult[] | undefined {
+function setupOf(suite: Suite, target: DrillTarget, wallet: WalletId): LineResult[] | undefined {
   const lines = suite.setup?.steps;
   if (!lines) return undefined;
   const stopsAt = lines.findIndex((line) => !isCode(line));
   return lines.map((_, i) =>
     stopsAt < 0 || i < stopsAt
-      ? LineResult.parse({ status: "pass", by: "code", did: ["Clicked Connect wallet", "Chose MetaMask"] })
+      ? LineResult.parse({ status: "pass", by: "code", did: connected(target, wallet) })
       : LineResult.parse(i === stopsAt ? { status: "unsure", by: "code", note: NOT_CODE } : { status: "skipped", by: "code" }),
   );
 }
 
 /**
- * A repair: the setup and the reset recorded where they weren't, then each test's lines written as code.
- * A test about saying no in the wallet can't be repaired, like the one that was never kept.
+ * A repair: the setup and the reset of each wallet the suite's tests run with recorded where they weren't, then
+ * each test's lines written as code. What was recorded for another wallet than the default is kept under it, so
+ * the default's setup is only ever written by a repair of the default's tests (or of none). A test about saying
+ * no in the wallet can't be repaired, like the one that was never kept.
  */
 const repairSuite: Engine["repairSuite"] = async (input, sink = () => {}, progress = {}) => {
   const t0 = Date.now();
   const { suite } = input;
   const going = goingOn(input, sink);
-  const again = <S extends { steps: Action[] }>(part: S | undefined): S | undefined => (part && !part.steps.every(isCode) ? { ...part, steps: part.steps.map(written) as Action[] } : undefined);
-  const setup = again(suite.setup);
-  const reset = again(suite.reset);
-  for (const [part, name] of [[setup, "setup"], [reset, "reset"]] as const) {
-    if (!part) continue;
-    progress.say?.(`Recording the ${name} again`);
-    await beat(input.signal, 4);
-    await frame(going.dir, sink, `${going.url}${part.startPath}`);
+  const again = (part: Part | undefined): Part | undefined => (part && !part.steps.every(isCode) ? { ...part, steps: part.steps.map(written) as Action[] } : undefined);
+  const out: Pick<api.Repaired, "setup" | "reset" | "wallets"> = {};
+  let parts = 0;
+  const used = walletsOf(suite);
+  for (const wallet of used.length > 0 ? used : [DEFAULT_WALLET]) {
+    const was = startOf(suite, wallet);
+    const now: Start = { setup: again(was.setup), reset: again(was.reset) };
+    for (const [part, name] of [[now.setup, "setup"], [now.reset, "reset"]] as const) {
+      if (!part) continue;
+      parts++;
+      progress.say?.(`Recording the ${name}${wallet === DEFAULT_WALLET ? "" : ` with ${WALLET_NAME[wallet]}`} again`);
+      await beat(input.signal, 4);
+      await frame(going.dir, sink, `${going.url}${part.startPath}`);
+    }
+    if (!now.setup && !now.reset) continue;
+    const kept = { ...(now.setup ? { setup: now.setup } : {}), ...(now.reset ? { reset: now.reset } : {}) };
+    if (wallet === DEFAULT_WALLET) Object.assign(out, kept);
+    else out.wallets = { ...out.wallets, [wallet]: kept };
   }
   const asked = suite.tests.filter((t) => (input.testIds ? input.testIds.includes(t.id) : !t.steps.every(isCode)));
   const tests: api.Repaired["tests"] = [];
@@ -367,7 +394,7 @@ const repairSuite: Engine["repairSuite"] = async (input, sink = () => {}, progre
     progress.say?.(done.test ? `“${test.name}” went the same way twice with every line as code` : `“${test.name}” wasn't repaired`);
     progress.onTest?.(done);
   }
-  return { setup, reset, tests, costUsd: 0.14 * tests.length + (setup ? 0.05 : 0) + (reset ? 0.05 : 0), durationMs: Date.now() - t0 };
+  return { ...out, tests, costUsd: 0.14 * tests.length + 0.05 * parts, durationMs: Date.now() - t0 };
 };
 
 export const fakeEngine: Engine = { makeTests, makeTest, runSuite, repairSuite };
