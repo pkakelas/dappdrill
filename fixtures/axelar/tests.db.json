@@ -499,6 +499,10 @@
       "cleanup": [],
       "fund": [
         {
+          "chainId": 84532,
+          "amount": "0"
+        },
+        {
           "chainId": 421614,
           "amount": "0.004"
         }
@@ -671,6 +675,10 @@
       ],
       "cleanup": [],
       "fund": [
+        {
+          "chainId": 84532,
+          "amount": "0"
+        },
         {
           "chainId": 421614,
           "amount": "0.004"
@@ -1104,6 +1112,10 @@
       "cleanup": [],
       "fund": [
         {
+          "chainId": 84532,
+          "amount": "0"
+        },
+        {
           "chainId": 421614,
           "amount": "0.004"
         }
@@ -1418,6 +1430,10 @@
       ],
       "cleanup": [],
       "fund": [
+        {
+          "chainId": 84532,
+          "amount": "0"
+        },
         {
           "chainId": 421614,
           "amount": "0.01"
@@ -1757,6 +1773,10 @@
       "cleanup": [],
       "fund": [
         {
+          "chainId": 84532,
+          "amount": "0"
+        },
+        {
           "chainId": 421614,
           "amount": "0.004"
         }
@@ -1917,6 +1937,10 @@
       ],
       "cleanup": [],
       "fund": [
+        {
+          "chainId": 84532,
+          "amount": "0"
+        },
         {
           "chainId": 421614,
           "amount": "0.004"

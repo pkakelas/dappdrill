@@ -4,7 +4,7 @@
  * as Couldn't verify, and the result says the test can be repaired. Only making and repairing pass
  * `byModel`, and then a model does such a line and what it did comes back as the recording.
  */
-import { fillValues, LineResult, outcomeOf, sentence, urlOnApp, type Action, type Check, type SigningReview, type Suite, type SetupStuck, type Test, type TestResult, type WalletRequest } from "@dappdrill/core";
+import { fillValues, goalText, LineResult, outcomeOf, sentence, urlOnApp, type Action, type Check, type SigningReview, type Suite, type SetupStuck, type Test, type TestResult, type WalletRequest } from "@dappdrill/core";
 import { settle } from "../agent/tools.js";
 import { saveState, type EngineSession } from "../browser/session.js";
 import { NO_FUNDS } from "../wallet/errors.js";
@@ -52,6 +52,7 @@ interface Walkable {
   id: string;
   name: string;
   goal: string;
+  details?: Test["details"];
   startPath: string;
   steps: (Action | Check)[];
   cleanup?: Action[];
@@ -78,7 +79,7 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
       env,
       session,
       name: what.name,
-      goal: what.goal,
+      goal: goalText(what),
       steps: what.steps,
       since: session.wallet.requests().length,
       acted: Date.now(),

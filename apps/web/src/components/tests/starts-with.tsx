@@ -19,12 +19,12 @@ export interface StartChoices {
 const MODES = [
   { mode: "app", label: "The usual" },
   { mode: "nothing", label: "Nothing" },
-  { mode: "own", label: "Funds of its own" },
+  { mode: "own", label: "More" },
 ] as const;
 
 /**
  * What the account of one test starts with, on an app whose tests each get a new account: what every new
- * account is sent, nothing, or funds of its own. What is left on it after the test goes back to the key that paid.
+ * account is sent, nothing, or more on top of that. What is left on it after the test goes back to the key that paid.
  */
 export function StartsWith({ id, value, onChange, choices, disabled }: { id: string; value: Starts; onChange: (value: Starts) => void; choices: StartChoices; disabled?: boolean }) {
   const mode = value === null ? "app" : value.length === 0 ? "nothing" : "own";
@@ -102,7 +102,7 @@ export function StartsWith({ id, value, onChange, choices, disabled }: { id: str
       )}
       <p className="text-xs text-pretty text-muted-foreground">
         {mode === "own"
-          ? "Paid from the app's key before the test, in whole units like 0.05 or 100. No token address means the chain's own coin. What the test leaves on the account is sent back to that key."
+          ? `${choices.sends === "nothing" ? "Sent" : `Sent on top of ${choices.sends}`} from the app's key, in whole units like 0.05 or 100. A token the app already sends on that chain gets this amount instead, and 0 leaves it out. No token address means the chain's own coin.`
           : mode === "nothing"
             ? "For a test of what the app does when the user holds nothing."
             : `${choices.sends === "nothing" ? "Nothing" : choices.sends}, as set in the app's settings. What the test leaves on the account is sent back to the key that paid.`}

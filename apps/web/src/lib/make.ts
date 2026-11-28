@@ -1,5 +1,5 @@
 import "server-only";
-import { MakeState, newId, type Fund } from "@dappdrill/core";
+import { MakeState, newId, type Fund, type GoalDetail } from "@dappdrill/core";
 import { db, isMake, makes } from "@dappdrill/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { enqueue } from "./jobs";
@@ -14,7 +14,7 @@ const TESTS_PER_MAKE = 20;
  * whole app isn't started while one is (false). `fund` is what the one test's new account starts with,
  * and `group` the heading it is listed under.
  */
-export async function startMake(appId: string, userId: string, goal?: string, fund?: Fund[], group?: string): Promise<boolean> {
+export async function startMake(appId: string, userId: string, goal?: string, fund?: Fund[], group?: string, details?: GoalDetail[]): Promise<boolean> {
   const [busy] = await db()
     .select({ id: makes.id })
     .from(makes)
@@ -23,7 +23,7 @@ export async function startMake(appId: string, userId: string, goal?: string, fu
   const id = newId("make");
   await db()
     .insert(makes)
-    .values({ id, appId, goal: goal ?? null, count: TESTS_PER_MAKE, requestedBy: userId, ...(goal && (fund || group) ? { state: MakeState.parse({ fund, group }) } : {}) });
+    .values({ id, appId, goal: goal ?? null, count: TESTS_PER_MAKE, requestedBy: userId, ...(goal && (fund || group || details?.length) ? { state: MakeState.parse({ fund, group, details: details?.length ? details : undefined }) } : {}) });
   await enqueue("make.run", { makeId: id });
   return true;
 }

@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
-import { noteText, nowIso, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletRequest } from "@dappdrill/core";
+import { fundsFor, noteText, nowIso, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletRequest } from "@dappdrill/core";
 import type { Hex } from "../types.js";
 import { fundAccount, newAccounts, openEnv, withAccounts, withoutFallback, type Accounts, type AccountSeed, type Env } from "./env.js";
 import { debug, plain } from "./session.js";
@@ -72,11 +72,11 @@ export interface OpenSuite {
   /** What is known about the app and what may be approved. On a kept account also where the setup left the browser. */
   opts: RunOptions;
   /**
-   * A clean start. New accounts: a wallet of its own, paid `fund` (the app's own list when left out) and
+   * A clean start. New accounts: a wallet of its own, paid the app's list with `own` on top (see `fundsFor`) and
    * set up; the one made when the suite opened goes to the first caller that asks for what it was paid.
    * Kept account: the same env, after the suite's reset lines when it has them.
    */
-  fresh(onLine?: RunOptions["onLine"], fund?: Fund[]): Promise<Fresh>;
+  fresh(onLine?: RunOptions["onLine"], own?: Fund[]): Promise<Fresh>;
   /** fresh() with what the test starts with, then runTest. `more` is laid over the start's opts: a prove run passes `{ byModel: false }`. */
   run(test: Test, more?: Partial<Pick<RunOptions, "onLine" | "byModel">>): Promise<TestResult>;
   /** A start taken with fresh() is done with: what its new account holds goes back to the key while the next one starts. run() does this itself. */
@@ -178,7 +178,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     return { env: on, opts, setup: done.steps, why: `The setup didn't finish. ${done.why}`, stuck: done.stuck };
   };
 
-  const firstFund = more.fund ?? env.target.fund;
+  const firstFund = fundsFor(env.target.fund, more.fund);
   let first: Fresh;
   try {
     first = await begin(kept ? env : another(), firstFund, more.onLine);
@@ -192,8 +192,9 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
   let waiting: Fresh | undefined = first;
   let resets = 0;
 
-  const fresh: OpenSuite["fresh"] = async (onLine, fund = env.target.fund) => {
+  const fresh: OpenSuite["fresh"] = async (onLine, own) => {
     if (!kept) {
+      const fund = fundsFor(env.target.fund, own);
       if (!waiting || !sameFund(fund, firstFund)) return begin(another(), fund, onLine);
       const taken = waiting;
       waiting = undefined;
@@ -219,7 +220,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     let start: Fresh | undefined;
     let back!: () => void;
     const held = new Promise<void>((done) => (back = done));
-    const pays = !!seed && (test.fund ?? env.target.fund).length > 0;
+    const pays = !!seed && fundsFor(env.target.fund, test.fund).length > 0;
     try {
       for (;;) {
         if (pays) holding.add(held);
@@ -287,7 +288,7 @@ export async function runSuite(input: RunSuiteInput, sink: DrillEventSink = () =
     const list = input.suite.tests;
     const one = async (test: Test): Promise<TestResult> => {
       // The next start would stop where the first did, unless that was for funds this test doesn't ask for.
-      const ownFunds = input.target.account === "new" && open.stuckAt?.fix === "funds" && !sameFund(test.fund ?? input.target.fund, list[0]?.fund ?? input.target.fund);
+      const ownFunds = input.target.account === "new" && open.stuckAt?.fix === "funds" && !sameFund(fundsFor(input.target.fund, test.fund), fundsFor(input.target.fund, list[0]?.fund));
       if (open.stuck && !ownFunds) return unstarted(test, { why: open.stuck, stuck: open.stuckAt });
       const run = () => {
         // Stopped: no test starts, and no failed one runs again. What finished went to onTest already.

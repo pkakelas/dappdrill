@@ -169,6 +169,20 @@
       "when": 1795778382319,
       "tag": "0023_test_group",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795863386938,
+      "tag": "0024_test_details",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795863979248,
+      "tag": "0025_test_fund_adds",
+      "breakpoints": true
     }
   ]
 }

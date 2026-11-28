@@ -4,7 +4,7 @@
  * nothing. What it finds goes to the repair, and from there into why a goal ended.
  */
 import { z } from "zod";
-import { sentence, urlOnApp, type Test, type TestResult } from "@dappdrill/core";
+import { goalText, sentence, urlOnApp, type Test, type TestResult } from "@dappdrill/core";
 import { formatSnapshot, takeSnapshot } from "../agent/snapshot.js";
 import { browserTools, Recorder, settle } from "../agent/tools.js";
 import { openSession } from "../run/session.js";
@@ -69,7 +69,7 @@ export async function findCause(start: Fresh, input: CauseInput): Promise<string
     ];
     const how = run.steps[line]!;
     const prompt = [
-      `Goal of the test: ${test.goal}`,
+      `Goal of the test: ${goalText(test)}`,
       input.notes.length ? `What is known about this app:\n${input.notes.map((n) => `- ${n}`).join("\n")}` : "",
       "",
       "How the run went:",

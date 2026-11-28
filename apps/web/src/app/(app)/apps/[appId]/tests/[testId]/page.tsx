@@ -1,4 +1,4 @@
-import { formatDuration, fundText, sentence, type LineResult } from "@dappdrill/core";
+import { formatDuration, fundsFor, fundText, sentence, type LineResult } from "@dappdrill/core";
 import { accountOf, db, isRepair, makes, testOf, testRuns, tests, type TestRunRow } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
@@ -138,7 +138,15 @@ export default async function TestPage({ params, searchParams }: { params: Promi
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <h1 className="text-2xl font-semibold tracking-tight text-pretty">{test.name}</h1>
             <p className="max-w-3xl text-pretty text-muted-foreground">{test.goal}</p>
-            {starts && spec.fund && <p className="text-sm text-muted-foreground">Its account starts with {spec.fund.length ? spec.fund.map(fundText).join(" and ") : "nothing"}.</p>}
+            {starts && spec.fund && (
+              <p className="text-sm text-muted-foreground">
+                Its account starts with{" "}
+                {fundsFor(app.settings.fund ?? [], spec.fund)
+                  .map(fundText)
+                  .join(" and ") || "nothing"}
+                .
+              </p>
+            )}
           </div>
           <TestActions appId={appId} testId={test.id} active={Boolean(state.active)} />
         </div>

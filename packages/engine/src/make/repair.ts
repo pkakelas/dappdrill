@@ -6,7 +6,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { CodeAssert, RunValue, sentence, type LineResult, type Test, type TestResult } from "@dappdrill/core";
+import { CodeAssert, goalText, RunValue, sentence, type LineResult, type Test, type TestResult } from "@dappdrill/core";
 import type { ImageInput, Llm } from "../types.js";
 import { asLine, BLOCKER, CHECK_KINDS, DraftLine, Finding, wrongValues } from "./draft.js";
 import { SAID } from "../agent/said.js";
@@ -99,7 +99,7 @@ export async function repair(llm: Llm, input: RepairInput): Promise<Repair> {
   const images = await picture(input.artifactsDir, latest.steps[line]?.screenshot);
   const png = images.length > 0;
   const prompt = [
-    `Goal: ${test.goal}`,
+    `Goal: ${goalText(test)}`,
     `The test: ${test.name}, starting on ${test.startPath}`,
     Object.keys(test.values).length
       ? `Values picked on every run: ${Object.entries(test.values)
@@ -198,9 +198,13 @@ export async function writeCheck(llm: Llm, input: WriteInput): Promise<{ expect:
   const how = input.tried?.answered ?? run.steps[line]!;
   const went = run.steps[line]!;
   const prompt = [
-    `Goal: ${test.goal}`,
+    `Goal: ${goalText(test)}`,
     `The test: ${test.name}, starting on ${test.startPath}`,
-    Object.keys(run.values).length ? `Values this run picked: ${Object.entries(run.values).map(([k, v]) => `{{${k}}} = ${v}`).join(", ")}` : "",
+    Object.keys(run.values).length
+      ? `Values this run picked: ${Object.entries(run.values)
+          .map(([k, v]) => `{{${k}}} = ${v}`)
+          .join(", ")}`
+      : "",
     "",
     "Lines:",
     ...test.steps.map(written),

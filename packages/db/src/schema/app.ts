@@ -1,16 +1,5 @@
-import type { Action, ChainConfig, Check, DrillTarget, Fault, FixedResponse, Fund, MakeState, Outcome, RunValue, SuiteSettings, TestResult, WalletProfileId } from "@dappdrill/core";
-import {
-  boolean,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  primaryKey,
-  real,
-  text,
-  timestamp,
-  uniqueIndex,
-} from "drizzle-orm/pg-core";
+import type { Action, ChainConfig, Check, DrillTarget, Fault, FixedResponse, Fund, GoalDetail, MakeState, Outcome, RunValue, SuiteSettings, TestResult, WalletProfileId } from "@dappdrill/core";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { organization, user } from "./auth.js";
 
 const id = () => text("id").primaryKey();
@@ -24,7 +13,9 @@ const ts = (name: string) => timestamp(name, { withTimezone: true });
  * disposable inbox for email-code logins.
  */
 export const testWallets = pgTable("test_wallets", {
-  organizationId: text("organization_id").primaryKey().references(() => organization.id, { onDelete: "cascade" }),
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
   accountAKeyEnc: text("account_a_key_enc").notNull(),
   accountAAddress: text("account_a_address").notNull(),
   accountBKeyEnc: text("account_b_key_enc").notNull(),
@@ -38,7 +29,9 @@ export const integrations = pgTable(
   "integrations",
   {
     id: id(),
-    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     kind: text("kind").$type<"slack" | "telegram" | "email" | "github">().notNull(),
     /** Non-secret settings (channel name, chat id, recipients, repo). */
     config: jsonb("config").$type<Record<string, string>>().notNull().default({}),
@@ -80,7 +73,9 @@ export const apps = pgTable(
   "apps",
   {
     id: id(),
-    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     url: text("url").notNull(),
     /** Hostname, used for domain verification. */
@@ -108,7 +103,9 @@ export const domains = pgTable(
   "domains",
   {
     id: id(),
-    organizationId: text("organization_id").notNull().references(() => organization.id, { onDelete: "cascade" }),
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
     host: text("host").notNull(),
     token: text("token").notNull(),
     method: text("method").$type<"file" | "dns">(),
@@ -144,7 +141,9 @@ export const makes = pgTable(
   "makes",
   {
     id: id(),
-    appId: text("app_id").notNull().references(() => apps.id, { onDelete: "cascade" }),
+    appId: text("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
     status: text("status").$type<JobStatus>().notNull().default("queued"),
     /** The goal to make one test from. Null: look over the app and make a test for each goal found. */
     goal: text("goal"),
@@ -171,9 +170,13 @@ export const tests = pgTable(
   "tests",
   {
     id: id(),
-    appId: text("app_id").notNull().references(() => apps.id, { onDelete: "cascade" }),
+    appId: text("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     goal: text("goal").notNull(),
+    /** What the owner said about the goal when they asked for the test. Null: nothing. */
+    details: jsonb("details").$type<GoalDetail[]>(),
     /** The heading the test is listed under. Null: under none. */
     group: text("group_name"),
     startPath: text("start_path").notNull().default("/"),
@@ -202,8 +205,12 @@ export const testRuns = pgTable(
   "test_runs",
   {
     id: id(),
-    appId: text("app_id").notNull().references(() => apps.id, { onDelete: "cascade" }),
-    testId: text("test_id").notNull().references(() => tests.id, { onDelete: "cascade" }),
+    appId: text("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
+    testId: text("test_id")
+      .notNull()
+      .references(() => tests.id, { onDelete: "cascade" }),
     batchId: text("batch_id").notNull(),
     trigger: text("trigger").$type<Trigger>().notNull().default("manual"),
     /** The URL the test ran against when it wasn't the app's own (a preview deploy, a staging build). Null: the app's URL. */
@@ -224,7 +231,9 @@ export const testRuns = pgTable(
 export const signingAlerts = pgTable(
   "signing_alerts",
   {
-    appId: text("app_id").notNull().references(() => apps.id, { onDelete: "cascade" }),
+    appId: text("app_id")
+      .notNull()
+      .references(() => apps.id, { onDelete: "cascade" }),
     /** What was signed, not where: see `signatureKey` in the worker. */
     key: text("key").notNull(),
     createdAt: createdAt(),

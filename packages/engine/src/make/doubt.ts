@@ -4,7 +4,7 @@
  * or something we set up ourselves.
  */
 import { z } from "zod";
-import { chainName, sentence, type Fund, type Test, type TestResult } from "@dappdrill/core";
+import { chainName, fundsFor, goalText, sentence, type Fund, type Test, type TestResult } from "@dappdrill/core";
 import type { Env } from "../run/env.js";
 import type { Llm } from "../types.js";
 import type { Finding } from "./draft.js";
@@ -50,7 +50,7 @@ export async function doubt(llm: Llm, input: DoubtInput): Promise<Doubt> {
   const { test, run, line, finding } = input;
   const images = await picture(input.artifactsDir, run.steps[line]?.screenshot);
   const prompt = [
-    `Goal: ${test.goal}`,
+    `Goal: ${goalText(test)}`,
     `The test: ${test.name}, starting on ${test.startPath}`,
     input.ours,
     input.notes.length ? `What is known about this app:\n${input.notes.map((n) => `- ${n}`).join("\n")}` : "",
@@ -61,13 +61,16 @@ export async function doubt(llm: Llm, input: DoubtInput): Promise<Doubt> {
     finding ? `The fault as the author put it:\n- what: ${finding.what}\n- a user should get: ${finding.expected}\n- the app did: ${finding.saw}\n` : "",
     run.steps[line]?.page ? `The page at line ${line + 1}, as text:\n${run.steps[line]!.page}\n` : "",
     `Is the app at fault at line ${line + 1}?${images.length ? " The picture is the page at that line." : ""}`,
-  ].filter(Boolean).join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
   return llm.structured({ system: SYSTEM, prompt, images, schema: Doubt, name: "doubt", signal: input.signal });
 }
 
 /** What we set up for the tests, said so that nobody takes its effects for the app's doing. */
-export function ours(env: Env, fund: Fund[] = env.target.fund): string {
+export function ours(env: Env, own?: Fund[]): string {
   const { target } = env;
+  const fund = fundsFor(target.fund, own);
   if (target.account === "kept") {
     return "Set up by us, not by the app:\n- The test account is kept between runs. It holds what its owner gave it and what earlier runs left: their orders and transfers are not this run's.";
   }
