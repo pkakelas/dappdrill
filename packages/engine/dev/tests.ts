@@ -56,7 +56,7 @@ const headless = !flags.headed;
 const t0 = Date.now();
 const at = () => `[${secs(Date.now() - t0).trim()}]`;
 
-const made = await makeTests({ target, suite: withWallet(suite, flags), count, together: flags.together ? Number(flags.together) : undefined, artifactsDir: out, headless }, undefined, {
+const made = await makeTests({ target, suite, count, together: flags.together ? Number(flags.together) : undefined, artifactsDir: out, headless }, undefined, {
   say: (text, n) => console.log(`${at()} ${n ? `(${n}) ` : ""}${text}`),
   onLooked: (looked) => {
     if (looked.summary) console.log(`\n${looked.summary}`);

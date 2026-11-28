@@ -7,11 +7,16 @@
  * A repaired test is one that went the same way twice with no model. It is written back into the suite
  * file, unless --dry. The account flags and --target are told in dev/target.ts.
  *
+ * Tests of several wallets are repaired a wallet at a time, each with its own setup and reset, and what was
+ * recorded with a wallet is written under it (the suite's `wallets`). With --only, only the setups of the
+ * wallets its tests run with are done.
+ *
  * Everything else goes under .drill/repaired/<host>/<time>/: repaired.json and the runs' artifacts.
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
+import { WALLET_NAME, withStart, type Part, type WalletId } from "@dappdrill/core";
 import { repairSuite } from "../src/api.js";
 import { fromCwd, loadTarget, outDir, printWritten, readSuite, secs, TARGET_FLAGS, TARGET_USAGE, withWallet } from "./target.js";
 
@@ -37,12 +42,20 @@ await mkdir(out, { recursive: true });
 const name = (id: string) => suite.tests.find((t) => t.id === id)?.name ?? id;
 
 const t0 = Date.now();
-const done = await repairSuite({ target, suite, artifactsDir: out, headless: !flags.headed, testIds: picked?.map((t) => t.id) }, undefined, {
+const done = await repairSuite({ target, suite: picked ? { ...suite, tests: picked } : suite, artifactsDir: out, headless: !flags.headed, testIds: picked?.map((t) => t.id) }, undefined, {
   say: (text) => console.log(`[${secs(Date.now() - t0).trim()}] ${text}`),
 });
 await writeFile(path.join(out, "repaired.json"), JSON.stringify(done, null, 2));
 
-for (const [what, part] of [["Setup", done.setup], ["Reset", done.reset]] as const) {
+const parts: [string, Part | undefined][] = [
+  ["Setup", done.setup],
+  ["Reset", done.reset],
+  ...Object.entries(done.wallets ?? {}).flatMap(([wallet, start]): [string, Part | undefined][] => [
+    [`Setup with ${WALLET_NAME[wallet as WalletId]}`, start.setup],
+    [`Reset with ${WALLET_NAME[wallet as WalletId]}`, start.reset],
+  ]),
+];
+for (const [what, part] of parts) {
   if (!part) continue;
   console.log(`\n${what}, written as code`);
   part.steps.forEach((line, i) => printWritten(i + 1, line));
@@ -54,13 +67,15 @@ for (const { testId, test, why } of done.tests) {
 }
 
 const repaired = done.tests.filter((t) => t.test);
-console.log(`\n${repaired.length} of ${done.tests.length} repaired${done.setup ? ", and the setup" : ""}${done.reset ? ", and the reset" : ""}.  ${secs(done.durationMs).trim()}, $${done.costUsd.toFixed(2)}`);
+const starts = parts.filter(([, part]) => part).map(([what]) => what.toLowerCase());
+console.log(`\n${repaired.length} of ${done.tests.length} repaired${starts.map((what) => `, and the ${what}`).join("")}.  ${secs(done.durationMs).trim()}, $${done.costUsd.toFixed(2)}`);
 
-if (!flags.dry && (repaired.length || done.setup || done.reset)) {
+if (!flags.dry && (repaired.length || starts.length)) {
   // Onto the file as it is now: a look or a make beside this one may have written to it meanwhile.
   const now = await readSuite(suitePath);
+  const withWallets = Object.entries(done.wallets ?? {}).reduce((s, [wallet, start]) => withStart(s, wallet as WalletId, start), now);
   const next = {
-    ...now,
+    ...withWallets,
     setup: done.setup ?? now.setup,
     reset: done.reset ?? now.reset,
     // A test keeps its own wallet: --wallet was for this repair only.

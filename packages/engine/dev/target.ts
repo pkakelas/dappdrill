@@ -60,6 +60,11 @@ export function withWallet<S extends Pick<Suite, "tests">>(suite: S, flags: Pick
   return { ...suite, tests: suite.tests.map((t) => ({ ...t, wallet: wallet.data })) };
 }
 
+/** Looks and makes are done with DappDrill's own wallet: --wallet is for running and repairing the tests. */
+export function ownWalletOnly(flags: Pick<TargetFlags, "wallet">): void {
+  if (flags.wallet) throw new Error(`--wallet ${flags.wallet}: tests are made with DappDrill's own wallet. Run or repair them with another one (pnpm suite or pnpm repair with --wallet).`);
+}
+
 /**
  * The app's target from the command line.
  *
