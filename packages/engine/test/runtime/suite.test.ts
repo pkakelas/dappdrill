@@ -90,7 +90,10 @@ beforeEach(async () => {
 });
 
 describe("new accounts", () => {
-  const fund = [{ chainId: CHAIN_ID, amount: "1" }, { chainId: CHAIN_ID, token: "", amount: "25", symbol: "TUSD" }];
+  const fund = [
+    { chainId: CHAIN_ID, amount: "1" },
+    { chainId: CHAIN_ID, token: "", amount: "25", symbol: "TUSD" },
+  ];
   beforeAll(() => {
     fund[1]!.token = fx.token;
   });
@@ -164,7 +167,7 @@ describe("new accounts", () => {
     expect(said.some((e) => e.type === "log" && e.level === "warn")).toBe(false);
   }, 90_000);
 
-  it("pays a test what it says it starts with in place of the app's list, and nothing when it says nothing", async () => {
+  it("pays a test what it says it starts with on top of the app's list, 0 leaving one out, and nothing when it says nothing", async () => {
     const key = await payer("100");
     const held: Record<string, bigint[]> = {};
     ran.mockImplementation(async (env, t) => {
@@ -172,12 +175,13 @@ describe("new accounts", () => {
       return result(t.id);
     });
     const own = [{ chainId: CHAIN_ID, token: fx.token, amount: "40", symbol: "TUSD" }];
-    const suite = Suite.parse({ setup, tests: [test("deposit"), { ...test("whale"), fund: own }, { ...test("empty"), fund: [] }, test("withdraw")] });
+    const suite = Suite.parse({ setup, tests: [test("deposit"), { ...test("whale"), fund: own }, { ...test("no-coin"), fund: [{ chainId: CHAIN_ID, amount: "0" }] }, { ...test("empty"), fund: [] }, test("withdraw")] });
     const out = await runSuite({ target: target({ account: "new", fundedKey: key, fund }), suite, artifactsDir });
-    expect(out.tests.map((t) => t.outcome)).toEqual(["passed", "passed", "passed", "passed"]);
+    expect(out.tests.map((t) => t.outcome)).toEqual(["passed", "passed", "passed", "passed", "passed"]);
     expect(held).toEqual({
       deposit: [parseEther("1"), parseUnits("25", 6)],
-      whale: [0n, parseUnits("40", 6)],
+      whale: [parseEther("1"), parseUnits("40", 6)],
+      "no-coin": [0n, parseUnits("25", 6)],
       empty: [0n, 0n],
       withdraw: [parseEther("1"), parseUnits("25", 6)],
     });
@@ -192,7 +196,7 @@ describe("new accounts", () => {
       const other = await open.fresh();
       expect(await holds(other.env)).toEqual([parseEther("1"), parseUnits("25", 6)]);
       const first = await open.fresh(undefined, [{ chainId: CHAIN_ID, amount: "0.5" }]);
-      expect(await holds(first.env)).toEqual([parseEther("0.5"), 0n]);
+      expect(await holds(first.env)).toEqual([parseEther("0.5"), parseUnits("25", 6)]);
       expect(first.opts.storageState).toBe(path.join(artifactsDir, "setup-state.json"));
       expect(other.opts.storageState).toBe(path.join(artifactsDir, "setup-state-2.json"));
     } finally {
@@ -266,7 +270,10 @@ describe("new accounts", () => {
       await open.close();
     }
     const out = await runSuite(input);
-    expect(out.tests.map((t) => [t.outcome, t.reason === open.stuck])).toEqual([["unverified", true], ["unverified", true]]);
+    expect(out.tests.map((t) => [t.outcome, t.reason === open.stuck])).toEqual([
+      ["unverified", true],
+      ["unverified", true],
+    ]);
     expect(setupOrReset).not.toHaveBeenCalled();
     expect(ran).not.toHaveBeenCalled();
   }, 60_000);
@@ -312,7 +319,10 @@ describe("tests at the same time", () => {
   it("starts a test the key couldn't pay once another test has sent back what it held", async () => {
     // The key holds enough test tokens for one account at a time, and three tests want them at once.
     const key = await payer("30");
-    const fund = [{ chainId: CHAIN_ID, amount: "1" }, { chainId: CHAIN_ID, token: fx.token, amount: "25", symbol: "TUSD" }];
+    const fund = [
+      { chainId: CHAIN_ID, amount: "1" },
+      { chainId: CHAIN_ID, token: fx.token, amount: "25", symbol: "TUSD" },
+    ];
     const seen = slowly(300);
     const out = await runSuite({ target: target({ account: "new", fundedKey: key, fund }), suite: Suite.parse({ setup, tests: ["a", "b", "c"].map(test) }), artifactsDir, atOnce: 3 });
     expect(out.tests.map((t) => [t.testId, t.outcome, t.reason])).toEqual(["a", "b", "c"].map((id) => [id, "passed", undefined]));
@@ -327,7 +337,10 @@ describe("tests at the same time", () => {
     });
     const frames: [string, string | undefined][] = [];
     await runSuite({ target: target({ account: "new" }), suite: Suite.parse({ tests: ["a", "b"].map(test) }), artifactsDir }, (e) => void (e.type === "frame" && frames.push([e.path, e.testId])));
-    expect(frames.sort()).toEqual([["a.jpg", "a"], ["b.jpg", "b"]]);
+    expect(frames.sort()).toEqual([
+      ["a.jpg", "a"],
+      ["b.jpg", "b"],
+    ]);
   }, 60_000);
 
   it("stops taking tests once the run is stopped, and waits for the ones going before it ends", async () => {

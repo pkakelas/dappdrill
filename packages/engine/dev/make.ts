@@ -6,8 +6,9 @@
  * The suite file gives the setup and what is known about the app (its notes); it is made when it
  * isn't there. A proven test and what was learned on the way are written back into it, unless
  * --dry. The account flags and --target are told in dev/target.ts.
- * With --starts-with the test's new account is sent that, written as --fund is, in place of what --fund
- * sends every new account, and the test keeps it: `--starts-with nothing` is an account that holds nothing.
+ * With --starts-with the test's new account is sent that, written as --fund is, on top of what --fund sends
+ * every new account (for a token both name, this amount instead; 0 leaves it out), and the test keeps it:
+ * `--starts-with nothing` is an account that holds nothing.
  * With --seen the goal is to find out about something that looked wrong: its test is only added
  * when it fails every time.
  *

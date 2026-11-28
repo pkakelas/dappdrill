@@ -8,8 +8,8 @@ const Token = z
 const Amount = z
   .string()
   .trim()
-  .regex(/^\d+(\.\d+)?$/, "An amount to send is a number, like 0.05 or 100.")
-  .refine((a) => Number(a) > 0, "An amount to send is more than zero.");
+  .regex(/^\d+(\.\d+)?$/, "An amount to send is a number, like 0.05 or 100.");
+const Positive = Amount.refine((a) => Number(a) > 0, "An amount to send is more than zero.");
 
 /** Something a new account is sent, as a form holds it: the chain's own coin when the token is empty. */
 export interface FundRow {
@@ -18,14 +18,17 @@ export interface FundRow {
   amount: string;
 }
 
-/** The rows of a form as what an account is sent. A row with no amount and no token is skipped. */
-export function readFund(rows: FundRow[]): Fund[] | { error: string } {
+/**
+ * The rows of a form as what an account is sent. A row with no amount and no token is skipped. `zero` lets an
+ * amount be 0: for a test's own list, where it leaves out a token the app sends.
+ */
+export function readFund(rows: FundRow[], { zero = false } = {}): Fund[] | { error: string } {
   const fund: Fund[] = [];
   for (const row of rows) {
     const [tokenIn, amountIn] = [row.token.trim(), row.amount.trim()];
     if (!amountIn && !tokenIn) continue;
     if (!Number.isInteger(row.chainId) || row.chainId! <= 0) return { error: "Choose the chain for what a new account is sent." };
-    const amount = Amount.safeParse(amountIn);
+    const amount = (zero ? Amount : Positive).safeParse(amountIn);
     if (!amount.success) return { error: amount.error.issues[0]!.message };
     const token = tokenIn ? Token.safeParse(tokenIn) : undefined;
     if (token && !token.success) return { error: token.error.issues[0]!.message };

@@ -118,7 +118,7 @@ async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$infe
     // In here, so a test that can't be read ends the make failed, with why, rather than leaving it running.
     const suite = appSuite(app, await appTests(db, app.id));
     if (row.goal) {
-      const one = await engine.makeTest({ target: await buildTarget(db, app, "tests"), suite, goal: row.goal, fund: state.fund, artifactsDir: path.join(dir, "make-1"), signal }, sink, (text) => say(text, 1));
+      const one = await engine.makeTest({ target: await buildTarget(db, app, "tests"), suite, goal: row.goal, details: state.details, fund: state.fund, artifactsDir: path.join(dir, "make-1"), signal }, sink, (text) => say(text, 1));
       await keepSetup(db, app.id, one.setup);
       const kept = one.proven && !!one.test;
       // What a goal that wasn't kept learned, and what was in its way, is kept as less sure.

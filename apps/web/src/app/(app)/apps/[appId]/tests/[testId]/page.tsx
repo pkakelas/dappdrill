@@ -1,4 +1,4 @@
-import { DEFAULT_WALLET, formatDuration, fundText, sentence, startOf, WALLET_NAME, WalletId, type LineResult } from "@dappdrill/core";
+import { DEFAULT_WALLET, formatDuration, fundsFor, fundText, sentence, startOf, WALLET_NAME, WalletId, type LineResult } from "@dappdrill/core";
 import { accountOf, db, isRepair, latestRuns, makes, rowWallet, settledRuns, testOf, testRuns, tests, type TestRow, type TestRunRow } from "@dappdrill/db";
 import { and, desc, eq, or } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
@@ -187,7 +187,15 @@ export default async function TestPage({ params, searchParams }: { params: Promi
               </p>
             )}
             <p className="max-w-3xl text-pretty text-muted-foreground">{test.goal}</p>
-            {starts && spec.fund && <p className="text-sm text-muted-foreground">Its account starts with {spec.fund.length ? spec.fund.map(fundText).join(" and ") : "nothing"}.</p>}
+            {starts && spec.fund && (
+              <p className="text-sm text-muted-foreground">
+                Its account starts with{" "}
+                {fundsFor(app.settings.fund ?? [], spec.fund)
+                  .map(fundText)
+                  .join(" and ") || "nothing"}
+                .
+              </p>
+            )}
           </div>
           <TestActions appId={appId} testId={test.id} active={Boolean(state.active)} left={left} copies={kin.rows.some((t) => t.variantOf === test.id)} original={copyOf} />
         </div>

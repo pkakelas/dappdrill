@@ -33,7 +33,7 @@ export const isMake = sql`${makes.state} -> 'repair' is null`;
 
 /** The row as the engine's test. Its id is the row's. */
 export function testOf(t: TestRow): Test {
-  return Test.parse({ id: t.id, name: t.name, goal: t.goal, group: t.group ?? undefined, startPath: t.startPath, values: t.values, steps: t.steps, cleanup: t.cleanup, fund: t.fund ?? undefined, wallet: t.wallet ?? undefined });
+  return Test.parse({ id: t.id, name: t.name, goal: t.goal, details: t.details ?? undefined, group: t.group ?? undefined, startPath: t.startPath, values: t.values, steps: t.steps, cleanup: t.cleanup, fund: t.fund ?? undefined, wallet: t.wallet ?? undefined });
 }
 
 /** The wallet the test runs with. */
@@ -53,12 +53,27 @@ export async function appTests(db: Conn, appId: string): Promise<TestRow[]> {
 export async function addTest(db: Conn, appId: string, test: Test, faults: Fault[] = []): Promise<string> {
   const id = newId("test");
   const wallet = WalletId.optional().parse(test.wallet);
-  await db.insert(tests).values({ id, appId, name: test.name, goal: test.goal, group: test.group, startPath: test.startPath, values: test.values, steps: test.steps, cleanup: test.cleanup, fund: test.fund, faults, wallet: wallet === DEFAULT_WALLET ? null : wallet, position: await nextPosition(db, appId) });
+  await db.insert(tests).values({
+    id,
+    appId,
+    name: test.name,
+    goal: test.goal,
+    details: test.details,
+    group: test.group,
+    startPath: test.startPath,
+    values: test.values,
+    steps: test.steps,
+    cleanup: test.cleanup,
+    fund: test.fund,
+    faults,
+    wallet: wallet === DEFAULT_WALLET ? null : wallet,
+    position: await nextPosition(db, appId),
+  });
   return id;
 }
 
 /**
- * Copies of these tests that run with another wallet, made in one go. A copy has the test's name, group, lines,
+ * Copies of these tests that run with another wallet, made in one go. A copy has the test's name, group, goal, lines,
  * values, funds and faults, and sits beside it in the list. A copy asked of a copy is one more of its original's,
  * and none is made where the original has one for the wallet already, or runs with it itself. When the wallet
  * isn't the one the app lists the default as, the app needs a way in for it of its own: the default setup's
@@ -79,7 +94,7 @@ export async function addCopies(db: Conn, appId: string, testIds: string[], wall
     if (missing.length === 0) return [];
     const made = await tx
       .insert(tests)
-      .values(missing.map((t) => ({ id: newId("test"), appId, name: t.name, goal: t.goal, group: t.group, startPath: t.startPath, values: t.values, steps: t.steps, cleanup: t.cleanup, fund: t.fund, faults: t.faults, position: t.position, wallet: asked, variantOf: t.id })))
+      .values(missing.map((t) => ({ id: newId("test"), appId, name: t.name, goal: t.goal, details: t.details, group: t.group, startPath: t.startPath, values: t.values, steps: t.steps, cleanup: t.cleanup, fund: t.fund, faults: t.faults, position: t.position, wallet: asked, variantOf: t.id })))
       .onConflictDoNothing()
       .returning();
     const listedAs = app.settings.wallets[0] ?? "metamask";
@@ -117,7 +132,7 @@ export async function takeOriginalSteps(db: Conn, copyId: string): Promise<boole
     if (!copy || !original) return false;
     await tx
       .update(tests)
-      .set({ goal: original.goal, startPath: original.startPath, values: original.values, steps: original.steps, cleanup: original.cleanup, fund: original.fund, ...touched() })
+      .set({ goal: original.goal, details: original.details, startPath: original.startPath, values: original.values, steps: original.steps, cleanup: original.cleanup, fund: original.fund, ...touched() })
       .where(eq(tests.id, copyId));
     return true;
   });

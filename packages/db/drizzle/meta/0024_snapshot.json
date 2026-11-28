@@ -1,5 +1,5 @@
 {
-  "id": "04e02138-b1b5-4bf9-b208-0eae6b325ff7",
+  "id": "ffd39728-2a98-4bea-a6fb-90c4d02b4b72",
   "prevId": "ce7e67d3-8740-4d4b-9863-75be0c7ca067",
   "version": "7",
   "dialect": "postgresql",
@@ -1438,6 +1438,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "details": {
+          "name": "details",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "group_name": {
           "name": "group_name",
           "type": "text",
@@ -1491,18 +1497,6 @@
           "notNull": true,
           "default": 0
         },
-        "wallet": {
-          "name": "wallet",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "variant_of": {
-          "name": "variant_of",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -1533,27 +1527,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "tests_variant_wallet_idx": {
-          "name": "tests_variant_wallet_idx",
-          "columns": [
-            {
-              "expression": "variant_of",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "wallet",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -1568,19 +1541,6 @@
             "id"
           ],
           "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "tests_variant_of_tests_id_fk": {
-          "name": "tests_variant_of_tests_id_fk",
-          "tableFrom": "tests",
-          "tableTo": "tests",
-          "columnsFrom": [
-            "variant_of"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },

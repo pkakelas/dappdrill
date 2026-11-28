@@ -1,6 +1,6 @@
 "use server";
 
-import { DEFAULT_WALLET, sentence, Test, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
+import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
 import { accountOf, addCopies, addTest, appTests, db, makes, nameTests, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type Trigger } from "@dappdrill/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -107,6 +107,8 @@ const Group = z.string().trim().max(40, "Keep the group's name to 40 characters.
 
 const Goal = z.string().trim().min(8, "Say what a user does and what they should see, in a sentence.").max(600);
 
+const Details = z.array(GoalDetail, { error: "Something said about the test couldn't be read." }).max(10);
+
 /** A goal a finished make left without a test, by the make and its place in the make's list. */
 export interface GoalRef {
   makeId: string;
@@ -131,7 +133,7 @@ async function dismissGoal(appId: string, { makeId, index }: GoalRef) {
  */
 function startsWith(app: typeof apps.$inferSelect, rows: FundRow[] | null | undefined): { fund?: Fund[] } | { error: string } {
   if (!rows || accountOf(app) !== "new") return {};
-  const fund = readFund(rows.slice(0, 8));
+  const fund = readFund(rows.slice(0, 8), { zero: true });
   if ("error" in fund) return fund;
   if (fund.length > 0 && !app.liveKeyEnc) return { error: NO_PAYER };
   return { fund };
@@ -143,11 +145,14 @@ function startsWith(app: typeof apps.$inferSelect, rows: FundRow[] | null | unde
  * starts with what that one did. `starts` is what the test's new account starts with, when the user said, and
  * `group` the heading the test is listed under.
  */
-export async function makeTestAction(appId: string, goal: string, retries?: GoalRef, starts?: FundRow[] | null, group?: string): Promise<{ error?: string }> {
+export async function makeTestAction(appId: string, goal: string, retries?: GoalRef, starts?: FundRow[] | null, group?: string, details?: GoalDetail[]): Promise<{ error?: string }> {
   const { user, app } = await requireApp(appId);
   const parsed = Goal.safeParse(goal);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   if (looksLikeKey(parsed.data)) return { error: "That looks like a private key. Take it out: this text isn't encrypted." };
+  const said = Details.safeParse((details ?? []).filter((d) => d.answer.trim()));
+  if (!said.success) return { error: said.error.issues[0]?.message };
+  if (said.data.some((d) => looksLikeKey(d.answer))) return { error: "One of your answers looks like a private key. Take it out: this text isn't encrypted." };
   const own = startsWith(app, starts);
   if ("error" in own) return own;
   const under = Group.safeParse(group ?? "");
@@ -159,7 +164,7 @@ export async function makeTestAction(appId: string, goal: string, retries?: Goal
           .from(makes)
           .where(and(eq(makes.id, retries.makeId), eq(makes.appId, appId)))
       : [];
-  if (!(await startMake(appId, user.id, parsed.data, own.fund ?? tried?.state.fund, under.data || tried?.state.group))) return { error: BUSY };
+  if (!(await startMake(appId, user.id, parsed.data, own.fund ?? tried?.state.fund, under.data || tried?.state.group, said.data.length ? said.data : tried?.state.details))) return { error: BUSY };
   if (retries) await dismissGoal(appId, retries);
   refresh(appId);
   return {};
@@ -189,7 +194,7 @@ const letGo = (make: typeof makes.$inferSelect) =>
 export async function retryMakeAction(makeId: string): Promise<{ error?: string }> {
   const lost = await lostMake(makeId);
   if (!lost) return {};
-  if (!(await startMake(lost.make.appId, lost.user.id, lost.goal, lost.make.state.fund))) return { error: BUSY };
+  if (!(await startMake(lost.make.appId, lost.user.id, lost.goal, lost.make.state.fund, lost.make.state.group, lost.make.state.details))) return { error: BUSY };
   await letGo(lost.make);
   refresh(lost.make.appId);
   return {};

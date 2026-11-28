@@ -23,6 +23,19 @@ export type FixedResponse = z.infer<typeof FixedResponse>;
 export const Fund = z.object({ chainId: z.number().int(), token: z.string().optional(), amount: z.string(), symbol: z.string().optional() });
 export type Fund = z.infer<typeof Fund>;
 
+const sameToken = (a: Fund, b: Fund) => a.chainId === b.chainId && (a.token ?? "").toLowerCase() === (b.token ?? "").toLowerCase();
+
+/**
+ * What a test's new account is sent: what the app sends every new account, with the test's own on top. For a
+ * token both name, the test's amount is sent instead, and "0" leaves it out. A test that lists nothing (an empty
+ * list) is sent nothing at all; one that says nothing is sent what the app sends.
+ */
+export function fundsFor(app: Fund[], own: Fund[] | undefined): Fund[] {
+  if (!own) return app;
+  if (!own.length) return [];
+  return [...app.filter((a) => !own.some((o) => sameToken(a, o))), ...own].filter((f) => Number(f.amount) > 0);
+}
+
 /** Everything the engine needs to open an app with a test wallet. No database involved. */
 export const DrillTarget = z.object({
   url: z.string().url(),

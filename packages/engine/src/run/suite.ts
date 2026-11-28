@@ -12,7 +12,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
-import { DEFAULT_WALLET, noteText, nowIso, suiteFor, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletId, type WalletRequest } from "@dappdrill/core";
+import { DEFAULT_WALLET, fundsFor, noteText, nowIso, suiteFor, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletId, type WalletRequest } from "@dappdrill/core";
 import type { Hex } from "../types.js";
 import { byWallet, type WalletTurn } from "./by-wallet.js";
 import { fundAccount, newAccounts, openEnv, withAccounts, withoutFallback, type Accounts, type AccountSeed, type Env } from "./env.js";
@@ -76,11 +76,11 @@ export interface OpenSuite {
   /** What is known about the app and what may be approved. On a kept account also where the setup left the browser. */
   opts: RunOptions;
   /**
-   * A clean start. New accounts: a wallet of its own, paid `fund` (the app's own list when left out) and
+   * A clean start. New accounts: a wallet of its own, paid the app's list with `own` on top (see `fundsFor`) and
    * set up; the one made when the suite opened goes to the first caller that asks for what it was paid.
    * Kept account: the same env, after the suite's reset lines when it has them.
    */
-  fresh(onLine?: RunOptions["onLine"], fund?: Fund[]): Promise<Fresh>;
+  fresh(onLine?: RunOptions["onLine"], own?: Fund[]): Promise<Fresh>;
   /** fresh() with what the test starts with, then runTest. `more` is laid over the start's opts: a prove run passes `{ byModel: false }`. */
   run(test: Test, more?: Partial<Pick<RunOptions, "onLine" | "byModel">>): Promise<TestResult>;
   /** A start taken with fresh() is done with: what its new account holds goes back to the key while the next one starts. run() does this itself. */
@@ -107,7 +107,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
   const wallet = more.wallet ?? DEFAULT_WALLET;
   const suite = suiteFor(input.suite, wallet);
   // Another wallet's start keeps its files beside the default's.
-  const own = wallet === DEFAULT_WALLET ? "" : `-${wallet}`;
+  const suffix = wallet === DEFAULT_WALLET ? "" : `-${wallet}`;
   const env = await openEnv(input.target, sink, { headless: input.headless, wallet, signal, fundChains: [...(more.fund ?? []), ...suite.tests.flatMap((t) => t.fund ?? [])].map((f) => f.chainId) });
   const kept = env.target.account === "kept";
   const { fundedKey } = env.target;
@@ -119,7 +119,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     await say(`This run's test accounts are made from the funding key under the id ${seed.runId}. What a test leaves on one is sent back to that key.`);
     // Kept with the run, for collecting what a run that was cut short left behind (dev/collect.ts).
     await mkdir(artifactsDir, { recursive: true });
-    await writeFile(path.join(artifactsDir, `test-accounts${own}.json`), `${JSON.stringify({ runId: seed.runId, fundedBy: privateKeyToAccount(seed.fundedKey as Hex).address })}\n`);
+    await writeFile(path.join(artifactsDir, `test-accounts${suffix}.json`), `${JSON.stringify({ runId: seed.runId, fundedBy: privateKeyToAccount(seed.fundedKey as Hex).address })}\n`);
   }
   /** Every new account made here, and the ERC-20s any of them was paid. */
   const made: Accounts[] = [];
@@ -180,7 +180,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     const done = await runSetup(on, suite.setup, {
       ...opts,
       refuseApprove: suite.signing === "refused" ? refused : asked(on),
-      saveTo: path.join(artifactsDir, n === 1 ? `setup-state${own}.json` : `setup-state${own}-${n}.json`),
+      saveTo: path.join(artifactsDir, n === 1 ? `setup-state${suffix}.json` : `setup-state${suffix}-${n}.json`),
       onLine,
       as: n === 1 ? undefined : { id: `setup-${n}`, name: "Setup", goal: SETUP_GOAL },
     });
@@ -188,7 +188,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     return { env: on, opts, setup: done.steps, why: `The setup didn't finish. ${done.why}`, stuck: done.stuck };
   };
 
-  const firstFund = more.fund ?? env.target.fund;
+  const firstFund = fundsFor(env.target.fund, more.fund);
   let first: Fresh;
   try {
     first = await begin(kept ? env : another(), firstFund, more.onLine);
@@ -202,8 +202,9 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
   let waiting: Fresh | undefined = first;
   let resets = 0;
 
-  const fresh: OpenSuite["fresh"] = async (onLine, fund = env.target.fund) => {
+  const fresh: OpenSuite["fresh"] = async (onLine, own) => {
     if (!kept) {
+      const fund = fundsFor(env.target.fund, own);
       if (!waiting || !sameFund(fund, firstFund)) return begin(another(), fund, onLine);
       const taken = waiting;
       waiting = undefined;
@@ -212,7 +213,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     if (first.why || !suite.reset) return first;
     const done = await runSetup(env, suite.reset, {
       ...first.opts,
-      saveTo: path.join(artifactsDir, `reset-state${own}.json`),
+      saveTo: path.join(artifactsDir, `reset-state${suffix}.json`),
       onLine,
       as: { id: `reset-${++resets}`, name: "Reset", goal: "Put the account back to where a test expects it, whatever earlier tests left on it." },
     });
@@ -229,7 +230,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     let start: Fresh | undefined;
     let back!: () => void;
     const held = new Promise<void>((done) => (back = done));
-    const pays = !!seed && (test.fund ?? env.target.fund).length > 0;
+    const pays = !!seed && fundsFor(env.target.fund, test.fund).length > 0;
     try {
       for (;;) {
         if (pays) holding.add(held);
@@ -319,7 +320,7 @@ async function runTurn(input: RunSuiteInput, turn: WalletTurn, sink: DrillEventS
   try {
     const one = async (test: Test): Promise<TestResult> => {
       // The next start would stop where the first did, unless that was for funds this test doesn't ask for.
-      const ownFunds = input.target.account === "new" && open.stuckAt?.fix === "funds" && !sameFund(test.fund ?? input.target.fund, list[0]?.fund ?? input.target.fund);
+      const ownFunds = input.target.account === "new" && open.stuckAt?.fix === "funds" && !sameFund(fundsFor(input.target.fund, test.fund), fundsFor(input.target.fund, list[0]?.fund));
       if (open.stuck && !ownFunds) return told(unstarted(test, { why: open.stuck, stuck: open.stuckAt }));
       const run = () => {
         // Stopped: no test starts, and no failed one runs again. What finished went to onTest already.

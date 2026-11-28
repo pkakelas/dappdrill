@@ -5,7 +5,7 @@
  * only kept when a second look agrees the app is at fault (doubt.ts).
  */
 import path from "node:path";
-import type { DrillEventSink, Fund, LineResult, SetupStuck, Test } from "@dappdrill/core";
+import { goalText, type DrillEventSink, type Fund, type GoalDetail, type LineResult, type SetupStuck, type Test } from "@dappdrill/core";
 import { openSuite, type RunSuiteInput } from "../run/suite.js";
 import { askOwner, type AskInput } from "./ask.js";
 import { findCause } from "./cause.js";
@@ -17,6 +17,8 @@ import { repair, writeCheck } from "./repair.js";
 
 export interface MakeInput extends RunSuiteInput {
   goal: string;
+  /** What the app's owner said about the goal: what success looks like, which tokens, what to avoid… The test keeps it. */
+  details?: GoalDetail[];
   /** Where to begin looking. The test may start elsewhere. */
   startPath?: string;
   /** What the test's new account starts with, when that isn't what the app sends every new account. The test keeps it. */
@@ -69,7 +71,7 @@ export async function makeTest(input: MakeInput, sink: DrillEventSink = () => {}
     const why = tried.why ?? "It didn't go the same way twice.";
     if (input.signal?.aborted || spent.over()) return { why };
     try {
-      return await askOwner(env.fastLlm(), { ...tried, why, goal: input.goal, notes: open.opts.notes ?? [], ours: ours(env, input.fund), artifactsDir, signal: input.signal });
+      return await askOwner(env.fastLlm(), { ...tried, why, goal: goalText(input), notes: open.opts.notes ?? [], ours: ours(env, input.fund), artifactsDir, signal: input.signal });
     } catch {
       return { why };
     }
@@ -84,6 +86,7 @@ export async function makeTest(input: MakeInput, sink: DrillEventSink = () => {}
     if (start.why) return done({ why: start.why, stuck: start.stuck ?? { reason: start.why } });
     const draft = await draftTest(start, {
       goal: input.goal,
+      details: input.details,
       startPath: input.startPath ?? "/",
       notes,
       existing: suite.tests.map((t) => t.name),

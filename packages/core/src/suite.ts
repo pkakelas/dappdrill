@@ -179,11 +179,27 @@ export const isCode = (line: Action | Check): boolean => line.by === "code" && (
 export const RunValue = z.object({ from: z.number(), to: z.number(), decimals: z.number().int().min(0).max(8).default(2) });
 export type RunValue = z.infer<typeof RunValue>;
 
+/** Something the app's owner said about a test's goal when they asked for it: what success looks like, which tokens, what to avoid… */
+export const GoalDetail = z.object({
+  /** What it is about, in a few words: "What success looks like". */
+  topic: z.string().trim().min(1).max(40),
+  answer: z.string().trim().min(1).max(400),
+});
+export type GoalDetail = z.infer<typeof GoalDetail>;
+
+/** The goal as the models read it: the sentence, then what the owner said about it. */
+export function goalText(t: { goal: string; details?: GoalDetail[] }): string {
+  if (!t.details?.length) return t.goal;
+  return `${t.goal}\nWhat the app's owner said about it (follow it):\n${t.details.map((d) => `- ${d.topic}: ${d.answer}`).join("\n")}`;
+}
+
 export const Test = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
   /** What a user is after, in a sentence. The models read it; nothing is judged against it. */
   goal: z.string().min(1),
+  /** What the owner said about the goal when they asked for the test. The models read it with the goal. */
+  details: z.array(GoalDetail).max(10).optional(),
   /** The heading it is listed under with the tests like it: what a user is doing there, in a few words. Nothing in a run reads it. */
   group: z.string().min(1).max(40).optional(),
   startPath: z.string().default("/"),
@@ -200,9 +216,10 @@ export const Test = z.object({
    */
   cleanup: z.array(Action).default([]),
   /**
-   * What this test's new account starts with, in place of what the app sends every new account. Empty
-   * for a test that needs an account holding nothing. Left out, the app's own list is used. A kept
-   * account holds what it holds, so this says nothing there.
+   * What this test's new account is sent on top of what the app sends every new account (see `fundsFor`):
+   * for a token both name, this amount instead, and "0" leaves it out. Empty for a test that needs an account
+   * holding nothing. Left out, the app's own list is used. A kept account holds what it holds, so this says
+   * nothing there.
    */
   fund: z.array(Fund).optional(),
   /** The wallet it runs with. Left out: the default one. A recording is of one wallet, so a test has one. */
