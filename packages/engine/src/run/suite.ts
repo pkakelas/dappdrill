@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
-import { noteText, nowIso, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletRequest } from "@dappdrill/core";
+import { noteText, nowIso, WALLET_NAME, walletsOf, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletRequest } from "@dappdrill/core";
 import type { Hex } from "../types.js";
 import { fundAccount, newAccounts, openEnv, withAccounts, withoutFallback, type Accounts, type AccountSeed, type Env } from "./env.js";
 import { debug, plain } from "./session.js";
@@ -98,7 +98,9 @@ export interface OpenSuiteOptions {
 
 export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () => {}, more: OpenSuiteOptions = {}): Promise<OpenSuite> {
   const { suite, artifactsDir, signal } = input;
-  const env = await openEnv(input.target, sink, { headless: input.headless, signal, fundChains: [...(more.fund ?? []), ...suite.tests.flatMap((t) => t.fund ?? [])].map((f) => f.chainId) });
+  const wallets = walletsOf(suite);
+  if (wallets.length > 1) throw new Error(`The suite's tests run with ${wallets.map((w) => WALLET_NAME[w]).join(" and ")}: one run takes the tests of one wallet.`);
+  const env = await openEnv(input.target, sink, { headless: input.headless, wallet: wallets[0], signal, fundChains: [...(more.fund ?? []), ...suite.tests.flatMap((t) => t.fund ?? [])].map((f) => f.chainId) });
   const kept = env.target.account === "kept";
   const { fundedKey } = env.target;
   const say = (message: string, level: "info" | "warn" = "info") => env.sink({ type: "log", level, message, at: nowIso() });

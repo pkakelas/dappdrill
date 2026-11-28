@@ -13,7 +13,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { lookForGoals } from "../src/api.js";
-import { addToSuite, fromCwd, loadTarget, outDir, readSuite, secs, TARGET_FLAGS, TARGET_USAGE } from "./target.js";
+import { addToSuite, fromCwd, loadTarget, outDir, readSuite, secs, TARGET_FLAGS, TARGET_USAGE, withWallet } from "./target.js";
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
@@ -26,7 +26,7 @@ if (!url || !suiteFile) {
 }
 
 const suitePath = fromCwd(suiteFile);
-const suite = await readSuite(suitePath);
+const suite = withWallet(await readSuite(suitePath), flags);
 const target = await loadTarget(url, flags);
 const out = outDir("looked", url);
 await mkdir(out, { recursive: true });

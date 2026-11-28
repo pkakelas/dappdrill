@@ -1,8 +1,8 @@
 # Tests with other wallets
 
 Written 2026-11-28. The plan for running a test with a wallet of the user's choice: our own wallet,
-or the real MetaMask, Rabby, Coinbase Wallet or Trust Wallet extension. It replaces the
-`DAPPDRILL_WALLET=metamask-extension` switch described in `real-metamask.md`.
+or the real MetaMask, Rabby, Coinbase Wallet or Trust Wallet extension. It replaces the environment
+variable that chose the real MetaMask for a whole run (`real-metamask.md`).
 
 ## What a user gets
 
@@ -85,45 +85,42 @@ Rules:
 - What a real wallet cannot do is refused once, in `ExtensionWallet`, with the reason: an answer with
   another code than 4001, a chain it pretends not to know, two wallets at once.
 
-The driver. What `RealMetaMask` knows of MetaMask today is its build, its screens and two quirks (a fee
-it has to give headroom, a Confirm it keeps shut). That is what a driver is:
+The driver (`extension/driver.ts`). What is one wallet's own is its build, its screens and its quirks
+(MetaMask: a fee it has to give headroom, a Confirm it keeps shut). That is what a driver is:
 
 ```ts
 interface WalletDriver {
   id: WalletProfileId;
-  name: string;                         // "MetaMask", for logs and for reasons a user reads
   build: { version: string; url: string; sha256: string; format: "zip" | "crx" };
-  /** The wallet's screens in the browser launched with it. `firstRun` is false in a profile carried from an earlier session. */
-  open(context: BrowserContext, firstRun: boolean, log: (m: string) => void): Promise<WalletScreens>;
+  /** The wallet's screens in a browser launched with it. Nothing is done on them yet. */
+  open(context: BrowserContext, extensionId: string, log: (m: string) => void): Promise<WalletScreens>;
 }
 
 interface WalletScreens {
-  /** First run: a wallet whose account is this key. Ends ready to be asked. */
+  /** First run: a wallet whose account is this key. */
   setUp(key: Hex): Promise<void>;
-  /** A carried profile: unlocked, ready to be asked. */
+  /** A profile carried from an earlier session: unlocked, ready to be asked. */
   unlock(): Promise<void>;
   /** Selects the account, importing its key when the wallet doesn't hold it. */
   useAccount(address: Hex, key: Hex): Promise<void>;
-  /** Selects the network, adding it with this RPC when the wallet doesn't have it. */
-  useNetwork(network: { id: number; name: string; rpcUrl: string; symbol: string }): Promise<void>;
+  /** Selects the network, adding it when the wallet doesn't have it. `rpcUrl` is missing when the run has none for the chain. */
+  useNetwork(network: { id: number; name: string; rpcUrl?: string; symbol: string }): Promise<void>;
   /** Waits for the wallet to ask about a request. Undefined when `over()` says it was answered unasked, or nothing was asked in time. */
   asked(request: WalletRequest, over: () => boolean, timeoutMs: number): Promise<Ask | undefined>;
-  /** A page of the wallet's own, which is not the app's. */
-  owns(page: Page): boolean;
 }
 
 interface Ask {
-  /** Presses the button that agrees. When the wallet keeps it shut: what it says, and the request counts as refused by the wallet. */
+  /** Presses the button that agrees. When the wallet keeps it shut: refuses instead and returns what the wallet says. */
   yes(): Promise<{ pressed: true } | { pressed: false; why?: string }>;
   no(): Promise<void>;
 }
 ```
 
-The names are the agent's to settle while moving MetaMask onto it; the cut is not: no test id, URL or
-quirk of MetaMask outside `wallet/metamask/`.
+No test id, URL or quirk of a wallet lives outside its folder. Which pages are the wallet's own is not
+the driver's to say: every page that is not http(s), and every page there was before the wallet was ready.
 
-The tap. Today's listens to MetaMask's own messages between its content script and its page script.
-Every wallet has another transport, so the tap moves to what they share: the provider. An init script,
+The tap (`extension/tap.ts`). Every wallet has its own transport between its content script and its page
+script, so the tap is at what they share: the provider. An init script,
 in place before any script of the app, wraps `request` (and `send`, `sendAsync`, `enable`) on every
 provider announced over EIP-6963 and on `window.ethereum`, and listens to `chainChanged` and
 `accountsChanged`. It reports what the app asked and what it was answered, per document, as today. A

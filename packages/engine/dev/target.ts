@@ -1,7 +1,7 @@
 /** What the dev commands share: the app's target from the command line, where results go, writing to a suite file and printing a line. */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { chainInfo, DrillTarget, sentence, Suite, type Action, type ChainConfig, type Check, type Fund, type Note, type Test } from "@dappdrill/core";
+import { chainInfo, DrillTarget, sentence, Suite, WalletId, type Action, type ChainConfig, type Check, type Fund, type Note, type Test } from "@dappdrill/core";
 
 /** The suite in a file, or `fresh` when there is no file yet. */
 export async function readSuite(file: string, fresh: unknown = {}): Promise<Suite> {
@@ -38,8 +38,9 @@ export const TARGET_FLAGS = {
   chain: { type: "string", multiple: true },
   target: { type: "string" },
   "keep-wallet": { type: "boolean" },
+  wallet: { type: "string" },
 } as const;
-export const TARGET_USAGE = "[--account new|kept] [--key hex] [--fund chainId[:token]:amount]… [--chain id[=rpc]]… [--target file] [--keep-wallet]";
+export const TARGET_USAGE = "[--account new|kept] [--key hex] [--fund chainId[:token]:amount]… [--chain id[=rpc]]… [--target file] [--keep-wallet] [--wallet id]";
 
 export interface TargetFlags {
   account?: string;
@@ -48,6 +49,15 @@ export interface TargetFlags {
   chain?: string[];
   target?: string;
   "keep-wallet"?: boolean;
+  wallet?: string;
+}
+
+/** --wallet: run these tests with this wallet in place of their own (`builtin`, ours, or a real extension: `metamask`…). */
+export function withWallet<S extends Pick<Suite, "tests">>(suite: S, flags: Pick<TargetFlags, "wallet">): S {
+  if (!flags.wallet) return suite;
+  const wallet = WalletId.safeParse(flags.wallet);
+  if (!wallet.success) throw new Error(`--wallet ${flags.wallet}: it can be ${WalletId.options.join(", ")}.`);
+  return { ...suite, tests: suite.tests.map((t) => ({ ...t, wallet: wallet.data })) };
 }
 
 /**

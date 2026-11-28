@@ -12,7 +12,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { OUTCOME_LABEL, sentence, Suite, type Action, type Check, type DrillEvent, type LineResult, type SuiteResult } from "@dappdrill/core";
 import { runSuite } from "../src/api.js";
-import { fromCwd, loadTarget, outDir, secs, TARGET_FLAGS, TARGET_USAGE } from "./target.js";
+import { fromCwd, loadTarget, outDir, secs, TARGET_FLAGS, TARGET_USAGE, withWallet } from "./target.js";
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
@@ -24,7 +24,7 @@ if (!url || !suiteFile) {
   process.exit(2);
 }
 
-const whole = Suite.parse(JSON.parse(await readFile(fromCwd(suiteFile), "utf8")));
+const whole = withWallet(Suite.parse(JSON.parse(await readFile(fromCwd(suiteFile), "utf8"))), flags);
 const only = flags.only?.toLowerCase();
 const suite: Suite = { ...whole, tests: whole.tests.filter((t) => !only || t.name.toLowerCase().includes(only)) };
 if (!suite.tests.length) throw new Error(only ? `No test named like “${flags.only}”.` : "The suite has no tests yet.");

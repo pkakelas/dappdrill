@@ -5,7 +5,7 @@
  */
 import { chainInfo, type ChainConfig } from "@dappdrill/core";
 import { launchContext } from "../browser/launch.js";
-import { BINDING_NAME, walletInitScript, type BridgeRequest, type BridgeResponse } from "../wallet/inject.js";
+import { BINDING_NAME, walletInitScript, type BridgeRequest, type BridgeResponse } from "../wallet/builtin/inject.js";
 import { WalletErrors } from "../wallet/errors.js";
 import { probeChainId, rpcCall, toHex, toRpcError } from "./rpc.js";
 

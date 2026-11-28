@@ -13,7 +13,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { repairSuite } from "../src/api.js";
-import { fromCwd, loadTarget, outDir, printWritten, readSuite, secs, TARGET_FLAGS, TARGET_USAGE } from "./target.js";
+import { fromCwd, loadTarget, outDir, printWritten, readSuite, secs, TARGET_FLAGS, TARGET_USAGE, withWallet } from "./target.js";
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
@@ -26,7 +26,7 @@ if (!url || !suiteFile) {
 }
 
 const suitePath = fromCwd(suiteFile);
-const suite = await readSuite(suitePath);
+const suite = withWallet(await readSuite(suitePath), flags);
 const only = flags.only?.toLowerCase();
 const picked = only ? suite.tests.filter((t) => t.name.toLowerCase().includes(only)) : undefined;
 if (picked && !picked.length) throw new Error(`No test named like “${flags.only}”.`);
@@ -63,7 +63,11 @@ if (!flags.dry && (repaired.length || done.setup || done.reset)) {
     ...now,
     setup: done.setup ?? now.setup,
     reset: done.reset ?? now.reset,
-    tests: now.tests.map((t) => repaired.find((r) => r.testId === t.id)?.test ?? t),
+    // A test keeps its own wallet: --wallet was for this repair only.
+    tests: now.tests.map((t) => {
+      const test = repaired.find((r) => r.testId === t.id)?.test;
+      return test ? { ...test, wallet: t.wallet } : t;
+    }),
   };
   await writeFile(suitePath, `${JSON.stringify(next, null, 2)}\n`);
   console.log(`Written to ${suiteFile}.`);

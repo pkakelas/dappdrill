@@ -11,7 +11,7 @@
 FROM node:24-bookworm-slim
 
 # Xvfb is the display; tini passes signals on, so the worker stops its jobs cleanly, and reaps the browser's processes.
-# unzip unpacks the MetaMask extension (DAPPDRILL_WALLET=metamask-extension).
+# unzip unpacks the wallet extensions a test can run with (engine/src/wallet/extension/build.ts; `pnpm wallets` fetches them all).
 RUN apt-get update \
   && apt-get install -y --no-install-recommends xvfb tini ca-certificates unzip \
   && rm -rf /var/lib/apt/lists/* \

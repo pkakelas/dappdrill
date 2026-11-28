@@ -1,5 +1,5 @@
 /**
- * Page-side wallet: an EIP-1193 provider that behaves like MetaMask (or Rabby /
+ * The DappDrill wallet, page side: an EIP-1193 provider that behaves like MetaMask (or Rabby /
  * Coinbase Wallet), announced through EIP-6963. Every request is forwarded to
  * node through a Playwright binding; node answers with a result or an EIP-1193
  * error plus any events to emit afterwards (accountsChanged, chainChanged…).
@@ -8,7 +8,7 @@
  * no imports, no closures over module scope. What it shares with other page scripts is handed to it.
  */
 import type { WalletProfileId } from "@dappdrill/core";
-import { watchClicks } from "./clicks.js";
+import { watchClicks } from "../clicks.js";
 
 export interface InjectedWalletInfo {
   id: WalletProfileId;
@@ -41,7 +41,7 @@ export interface BridgeResponse {
 
 export const BINDING_NAME = "__dappdrillBridge";
 
-export function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: (label: string | undefined) => void) => void): void {
+function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: (label: string | undefined) => void) => void): void {
   const w = window as any;
   if (w.__dappdrill) return;
 

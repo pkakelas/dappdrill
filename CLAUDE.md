@@ -28,7 +28,8 @@ packages/db       Drizzle schema + client + AES-GCM secret helpers. Postgres (Su
 packages/engine   The backend that drills a dApp. No DB. Public API in src/api.ts.
   src/types.ts      Seams between engine modules (ChainController, WalletController, DrillSession, SigningReviewer, Llm, Inbox)
   src/chain/        The app's chains through their real RPCs, and chain detection. Nothing is forked
-  src/wallet/       Injected EIP-1193/EIP-6963 provider (page side) + controller (node side)
+  src/wallet/       The wallet a session runs with (session-wallet.ts; wallets.ts by id): ours in the page (builtin/), or a real
+                    extension (extension/: build, profile, provider tap) driven by a folder of its own per wallet (metamask/)
   src/browser/      Playwright session: video, trace, console, and a log of the page's JSON-RPC calls (nothing is rerouted)
   src/run/          The runner: a suite of tests, each a flat list of lines done by code. A run calls no model: a line
                     that isn't code yet, or whose recording no longer fits the page, ends Couldn't verify and the result

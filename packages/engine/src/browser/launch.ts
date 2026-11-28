@@ -14,8 +14,6 @@
  *                                               effective with real Chrome — set DAPPDRILL_CHANNEL=chrome once
  *                                               Chrome is installed. Console capture goes quiet under stealth
  *                                               (Patchright disables Console.enable).
- *   DAPPDRILL_WALLET=metamask-extension         the real MetaMask extension as the wallet (wallet/metamask/) instead of
- *                                               ours in the page. It needs Chromium: not DAPPDRILL_CHANNEL=chrome|msedge.
  *   DAPPDRILL_BACKGROUND=1                      with a shown browser, keep it out of the way: each window is
  *                                               minimized as it opens and the app you were in keeps the front
  *                                               (see background.ts). Headless is not an answer where a bot
@@ -115,7 +113,7 @@ export async function launchContext(headless: boolean, contextOptions: BrowserCo
 /** Chrome and Edge stopped taking --load-extension; Chromium takes it, and without a head only its new headless mode does. */
 function withExtension(options: LaunchOptions, extensionPath: string): LaunchOptions {
   if (options.channel && !options.channel.startsWith("chromium")) {
-    throw new Error(`DAPPDRILL_CHANNEL=${options.channel} can't load the MetaMask extension: Chrome and Edge no longer take an unpacked extension on the command line. Leave DAPPDRILL_CHANNEL unset, or set it to chromium.`);
+    throw new Error(`DAPPDRILL_CHANNEL=${options.channel} can't load a wallet extension: Chrome and Edge no longer take an unpacked extension on the command line. Leave DAPPDRILL_CHANNEL unset, or set it to chromium.`);
   }
   return {
     channel: options.channel ?? (options.headless === false ? undefined : "chromium"),

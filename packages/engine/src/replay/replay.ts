@@ -7,7 +7,7 @@
 import { applyParams, describeStep, newId, type ReplayScript, type SigningReview, type Step, type StepResult, type WalletRequest, urlOnApp } from "@dappdrill/core";
 import type { Inbox, SigningReviewer } from "../types.js";
 import type { EngineSession } from "../browser/session.js";
-import type { PendingSignRequest } from "../wallet/controller.js";
+import type { PendingSignRequest } from "../wallet/session-wallet.js";
 import { fillField } from "./fill.js";
 import { describeLocator, resolveLocator } from "./locators.js";
 import { checkExpectation, decodeBuiltin, describeAsked } from "./expectation.js";
