@@ -49,6 +49,12 @@ RUN cd packages/engine \
 COPY --chown=node:node . .
 RUN mkdir -p data
 
+# The wallet extensions tests can run with, so a run doesn't wait on a download. The Chrome Web Store serves
+# only a wallet's latest build: pass a URL that holds the pinned files (--build-arg DAPPDRILL_WALLET_BUILDS=...)
+# once a pin there has gone stale. A build missing from the image is fetched by the first run that needs it.
+ARG DAPPDRILL_WALLET_BUILDS
+RUN DAPPDRILL_WALLET_BUILDS="$DAPPDRILL_WALLET_BUILDS" corepack pnpm wallets || echo "Not every wallet build is in the image (see above)."
+
 # A shown browser on the virtual display. Take DAPPDRILL_STEALTH from the environment when an app needs it.
 ENV DAPPDRILL_HEADLESS=0 ARTIFACTS_DIR=/app/data/artifacts
 ENTRYPOINT ["tini", "--", "/app/scripts/with-display.sh"]
