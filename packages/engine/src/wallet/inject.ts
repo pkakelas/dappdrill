@@ -49,6 +49,7 @@ export function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: 
     metamask: { name: "MetaMask", rdns: "io.metamask", icon: svgIcon("#F6851B", "M") },
     rabby: { name: "Rabby Wallet", rdns: "io.rabby", icon: svgIcon("#8697FF", "R") },
     coinbase: { name: "Coinbase Wallet", rdns: "com.coinbase.wallet", icon: svgIcon("#0052FF", "C") },
+    trust: { name: "Trust Wallet", rdns: "com.trustwallet.app", icon: svgIcon("#0500FF", "T") },
   };
 
   function svgIcon(color: string, letter: string): string {

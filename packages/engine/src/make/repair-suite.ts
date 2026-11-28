@@ -30,6 +30,8 @@ export interface Repaired {
   /** The setup and the reset as they stand now, when repairing changed them. */
   setup?: Suite["setup"];
   reset?: Suite["reset"];
+  /** The same for the tests of another wallet than the default one, by wallet. What a repair did with a wallet is kept under it. */
+  wallets?: Suite["wallets"];
   tests: {
     testId: string;
     /** The test to keep in place of the old one: proven twice with no model. */
