@@ -9,7 +9,7 @@
  * A test that fails on a check while every line of it works as code is a failure of the app or of the
  * check, not something to repair: it is left as it is, with that said.
  */
-import { DEFAULT_WALLET, isCode, setupWithRecordings, suiteFor, WALLET_NAME, withRecordings, withStart, type Action, type CodeAssert, type DrillEventSink, type Start, type Suite, type Test, type TestResult, type WalletId } from "@dappdrill/core";
+import { DEFAULT_WALLET, isCode, nowIso, setupWithRecordings, suiteFor, WALLET_NAME, withRecordings, withStart, type Action, type CodeAssert, type DrillEventSink, type Start, type Suite, type Test, type TestResult, type WalletId } from "@dappdrill/core";
 import { byWallet } from "../run/by-wallet.js";
 import { isNothingToDo } from "../run/running.js";
 import { openSuite, type OpenSuite, type RunSuiteInput } from "../run/suite.js";
@@ -115,9 +115,14 @@ async function repairTurn(input: RepairInput, wallet: WalletId, asked: Test[], c
   const told: Repaired["tests"] = [];
   const start: Start = {};
   const changed = () => (start.setup || start.reset ? start : undefined);
-  /** The tests not reached yet all end the same way. */
+  /** The tests not reached yet all end the same way. With no test to tell, the reason is said, so it isn't lost. */
   const none = async (why: string) => {
-    for (const test of asked.slice(told.length)) told.push(await ctx.tell({ testId: test.id, why }));
+    const rest = asked.slice(told.length);
+    if (!rest.length) {
+      say(why);
+      await ctx.sink({ type: "log", level: "warn", message: why, at: nowIso() });
+    }
+    for (const test of rest) told.push(await ctx.tell({ testId: test.id, why }));
     return { start: changed(), tests: told };
   };
   const over = spent.over();
@@ -126,8 +131,10 @@ async function repairTurn(input: RepairInput, wallet: WalletId, asked: Test[], c
   // The setup and the reset first, with a model for what has no code. They are done whichever tests were
   // asked for (an empty list means the two alone): a recording that stopped fitting the page looks like code too.
   const again = { setup: partAgain(suite.setup), reset: partAgain(suite.reset) };
+  // As in a run, the first new account is paid what the first test starts with: the app's own list may be more than the key holds.
+  const fund = (asked[0] ?? suite.tests[0])?.fund;
   if (!allCode(again.setup)) say(`Doing the setup${withWallet}, and recording it`);
-  let open = await openSuite({ ...input, suite: { ...suite, ...again } }, ctx.sink, { byModel: true, wallet });
+  let open = await openSuite({ ...input, suite: { ...suite, ...again } }, ctx.sink, { byModel: true, wallet, fund });
   let settle = spent.follow(open.env.costUsd);
   try {
     if (open.stuck) return await none(open.stuck);
@@ -146,7 +153,7 @@ async function repairTurn(input: RepairInput, wallet: WalletId, asked: Test[], c
       say("Checking that what was recorded works with no model");
       await open.close();
       settle();
-      open = await openSuite({ ...input, suite: { ...suite, setup, reset } }, ctx.sink, { wallet });
+      open = await openSuite({ ...input, suite: { ...suite, setup, reset } }, ctx.sink, { wallet, fund });
       settle = spent.follow(open.env.costUsd);
       const fresh = !open.stuck && kept && reset ? await open.fresh() : undefined;
       const why = open.stuck ?? fresh?.why;
