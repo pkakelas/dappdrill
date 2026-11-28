@@ -125,7 +125,9 @@ No test id, URL or quirk of a wallet lives outside its folder. Which pages are t
 the driver's to say: every page that is not http(s), and every page there was before the wallet was ready.
 A driver that has to ask its wallet something from a page (Trust Wallet's network is chosen that way) opens
 one of ours on a `*.dappdrill.test` host, served from the session itself; what such a page asks is no part of
-the test. A wallet that still has work of its own after it answered the page (Coinbase Wallet puts a site on
+the test. The page's own script does the asking: a stealth browser evaluates what node sends in a world apart,
+which shares the page's elements and events and none of its globals, so `window.ethereum` isn't there (the
+DappDrill wallet's events from the test's side go as an event on the window for the same reason). A wallet that still has work of its own after it answered the page (Coinbase Wallet puts a site on
 its network only once it is connected) says when it is done with `settled()`, and an action waits for it.
 
 The tap (`extension/tap.ts`). Every wallet has its own transport between its content script and its page
