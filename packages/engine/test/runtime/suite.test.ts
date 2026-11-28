@@ -12,12 +12,28 @@ import { DrillTarget, LineResult, Suite, Test, type DrillEvent, type TestResult 
 import { newAccounts, type Env } from "../../src/run/env.js";
 import { openSuite, runSuite } from "../../src/run/suite.js";
 import { runSetup, runTest } from "../../src/run/test.js";
+import { unpacked } from "../../src/wallet/extension/build.js";
+import { metamask } from "../../src/wallet/metamask/driver.js";
 import { TOKEN_ABI } from "./contracts.js";
 import { ACCOUNTS, CHAIN_ID, DEPLOYER_KEY, startFixture, type Fixture } from "./fixture.js";
 
 vi.mock("../../src/run/test.js", async (original) => ({ ...(await original<typeof import("../../src/run/test.js")>()), runSetup: vi.fn(), runTest: vi.fn() }));
+// Rabby stands for a wallet DappDrill has no driver for, whichever drivers there are.
+vi.mock("../../src/wallet/wallets.js", async (original) => {
+  const real = await original<typeof import("../../src/wallet/wallets.js")>();
+  return {
+    ...real,
+    driverFor: (id: Parameters<typeof real.driverFor>[0]) => {
+      if (id === "rabby") throw new Error("Tests with Rabby can't be run yet: DappDrill has no driver for its extension.");
+      return real.driverFor(id);
+    },
+  };
+});
+// No wallet build is fetched here: a run asks for its wallet's before anything else.
+vi.mock("../../src/wallet/extension/build.js", async (original) => ({ ...(await original<typeof import("../../src/wallet/extension/build.js")>()), unpacked: vi.fn(async () => "/nowhere") }));
 const setupOrReset = vi.mocked(runSetup);
 const ran = vi.mocked(runTest);
+const build = vi.mocked(unpacked);
 
 let fx: Fixture;
 let pub: PublicClient;
@@ -406,6 +422,78 @@ describe("a kept account", () => {
     expect(out.tests[0]).toMatchObject({ outcome: "unverified", reason: "The setup didn't finish. At the step “Connect the wallet.”: The app refused the sign-in.", repairable: false });
     expect(setupOrReset).toHaveBeenCalledTimes(1);
     expect(ran).not.toHaveBeenCalled();
+  }, 30_000);
+});
+
+describe("tests of several wallets", () => {
+  const kept = () => target({ account: "kept", accounts: ACCOUNTS, fundedKey: DEPLOYER_KEY });
+  const of = (id: string, wallet: Test["wallet"]) => ({ ...test(id), wallet });
+  const MM = { id: "metamask", version: metamask.build.version };
+
+  it("runs them a wallet at a time, the default's first and each from its own setup, and hands them back in the suite's order with the wallet on each", async () => {
+    const own = { startPath: "/", steps: [action("Connect MetaMask.")] };
+    const suite = Suite.parse({ setup, wallets: { metamask: { setup: own } }, tests: [of("mm-sign-in", "metamask"), test("deposit"), of("mm-reject", "metamask"), test("withdraw")] });
+    const wallets: string[] = [];
+    const told: string[] = [];
+    const out = await runSuite({ target: kept(), suite, artifactsDir }, () => {}, { onWallet: (w) => wallets.push(w), onTest: (r) => told.push(r.testId) });
+
+    expect(wallets).toEqual(["builtin", "metamask"]);
+    expect(setupOrReset.mock.calls.map((c) => [c[0].wallet, c[1].steps[0]!.do, c[2].saveTo])).toEqual([
+      ["builtin", "Connect the wallet.", path.join(artifactsDir, "setup-state.json")],
+      ["metamask", "Connect MetaMask.", path.join(artifactsDir, "setup-state-metamask.json")],
+    ]);
+    expect(ran.mock.calls.map((c) => [c[0].wallet, c[1].id])).toEqual([
+      ["builtin", "deposit"],
+      ["builtin", "withdraw"],
+      ["metamask", "mm-sign-in"],
+      ["metamask", "mm-reject"],
+    ]);
+    expect(told).toEqual(["deposit", "withdraw", "mm-sign-in", "mm-reject"]);
+    expect(out.tests.map((r) => [r.testId, r.outcome, r.wallet])).toEqual([
+      ["mm-sign-in", "passed", MM],
+      ["deposit", "passed", { id: "builtin" }],
+      ["mm-reject", "passed", MM],
+      ["withdraw", "passed", { id: "builtin" }],
+    ]);
+    // The run's setup is the default wallet's.
+    expect(out.setup).toEqual([pass]);
+  }, 30_000);
+
+  it("ends only the tests of a wallet whose setup can't be done Couldn't verify, to be repaired, and runs the others", async () => {
+    const unsure = LineResult.parse({ status: "unsure", by: "code", note: "It isn't code yet." });
+    setupOrReset.mockImplementation(async (env, lines, opts) =>
+      env.wallet === "metamask"
+        ? { steps: [unsure], why: "At the step “Connect the wallet.”: It isn't code yet.", stuck: { line: 1, sentence: "Connect the wallet.", reason: "It isn't code yet.", fix: "repair" as const } }
+        : { steps: lines.steps.map(() => pass), storageState: opts.saveTo },
+    );
+    const told: TestResult[] = [];
+    const out = await runSuite({ target: kept(), suite: Suite.parse({ setup, tests: [of("mm", "metamask"), test("deposit")] }), artifactsDir }, () => {}, { onTest: (r) => told.push(r) });
+
+    expect(out.tests[0]).toMatchObject({ testId: "mm", outcome: "unverified", reason: "The setup didn't finish. At the step “Connect the wallet.”: It isn't code yet.", repairable: true, wallet: MM });
+    expect(out.tests[1]).toMatchObject({ testId: "deposit", outcome: "passed", wallet: { id: "builtin" } });
+    expect(out.setup).toEqual([pass]);
+    expect(ran.mock.calls.map((c) => c[1].id)).toEqual(["deposit"]);
+    // A caller hears of the test that never started too, so it can have it repaired.
+    expect(told.map((r) => r.testId)).toEqual(["deposit", "mm"]);
+  }, 30_000);
+
+  it("ends the tests of a wallet DappDrill has no driver for Couldn't verify, saying so, and runs the others", async () => {
+    const out = await runSuite({ target: kept(), suite: Suite.parse({ setup, tests: [of("rb", "rabby"), test("deposit")] }), artifactsDir });
+    expect(out.tests).toMatchObject([
+      { testId: "rb", outcome: "unverified", reason: "Tests with Rabby can't be run yet: DappDrill has no driver for its extension.", repairable: false, wallet: { id: "rabby" } },
+      { testId: "deposit", outcome: "passed", wallet: { id: "builtin" } },
+    ]);
+    expect(setupOrReset.mock.calls.map((c) => c[0].wallet)).toEqual(["builtin"]);
+  }, 30_000);
+
+  it("ends the tests of a wallet whose build can't be fetched Couldn't verify, saying so, and runs the others", async () => {
+    build.mockRejectedValueOnce(new Error("The metamask build 13.50.0 could not be fetched from https://example.test/metamask.zip."));
+    const out = await runSuite({ target: kept(), suite: Suite.parse({ setup, tests: [of("mm", "metamask"), test("deposit")] }), artifactsDir });
+    expect(out.tests).toMatchObject([
+      { testId: "mm", outcome: "unverified", reason: "Tests with MetaMask couldn't be run. The metamask build 13.50.0 could not be fetched from https://example.test/metamask.zip.", repairable: false, wallet: MM },
+      { testId: "deposit", outcome: "passed", wallet: { id: "builtin" } },
+    ]);
+    expect(setupOrReset.mock.calls.map((c) => c[0].wallet)).toEqual(["builtin"]);
   }, 30_000);
 });
 
