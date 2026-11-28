@@ -123,6 +123,10 @@ interface Ask {
 
 No test id, URL or quirk of a wallet lives outside its folder. Which pages are the wallet's own is not
 the driver's to say: every page that is not http(s), and every page there was before the wallet was ready.
+A driver that has to ask its wallet something from a page (Trust Wallet's network is chosen that way) opens
+one of ours on a `*.dappdrill.test` host, served from the session itself; what such a page asks is no part of
+the test. A wallet that still has work of its own after it answered the page (Coinbase Wallet puts a site on
+its network only once it is connected) says when it is done with `settled()`, and an action waits for it.
 
 The tap (`extension/tap.ts`). Every wallet has its own transport between its content script and its page
 script, so the tap is at what they share: the provider. An init script,
@@ -173,3 +177,29 @@ the others. Making tests stays with the default wallet.
   to be set up (about 20 s for MetaMask).
 - Tests are made with the default wallet only.
 - Phantom is left out: it has no custom EVM networks, so it can't be pointed at a test chain.
+
+## What each wallet does its own way
+
+A copy fails or stops where its wallet really differs from the default, which is what it is for. What was
+seen with the pinned builds, so a result that surprises can be told from a fault of ours:
+
+- **MetaMask** asks again after an app disconnects it. It adds headroom to a fee, and keeps Confirm shut
+  on a transaction the account can't pay: the request is answered "insufficient funds" with what MetaMask says.
+- **Rabby** answers a switch to a chain it doesn't have with -32603 where others say 4902. A site that
+  isn't connected is on Rabby's own default chain, whatever was chosen. A chain Rabby integrates keeps
+  Rabby's RPC; with no RPC from the run a chain is found by its name. Its security check can hold the
+  button: the driver presses "Ignore all", as a user can, and the request goes on.
+- **Coinbase Wallet** keeps a network per site and offers it only once the site is connected, so the driver
+  sets it right after the connection (Settings, Connected dapps: about 12 s on every connect). A site that
+  first connects in a carried session starts on Ethereum. Its built-in networks use Coinbase's RPCs, not the
+  run's. It stays connected to a site that disconnected on its own side, so a test that refuses a second
+  connection has nothing to refuse and ends Couldn't verify. It asks for its password again before a
+  signature in a carried session.
+- **Trust Wallet** shows itself on https pages and localhost only, and answers `eth_accounts` with nothing
+  for the first moments of a page: an app that reads its accounts once, at load, starts disconnected and has
+  to be connected by a line of the test. Its network is one for all sites, chosen with a switch request
+  from a page of ours and added under Settings, Developer when it is unknown. It warns about a contract it
+  doesn't know ("Critical Risk Alert"): the driver goes on past it, as a user can, and the log says so.
+
+Not tried yet: selecting the second account in Coinbase Wallet from its account switcher, and Coinbase
+Wallet refusing a connection or a network switch.
