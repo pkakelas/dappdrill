@@ -3,7 +3,8 @@
 Tests for web3 dApp frontends. Paste a URL. A look lists what users come to the app to do, and the
 test maker turns each goal into a test: a flat list of actions and checks. The code of a line is the test
 (a recorded action, a check by code) and its sentence explains it in plain words. A test is kept once it
-goes the same way twice in a row with no model. Tests run with our own wallet in the app's real environment:
+goes the same way twice in a row with no model. Tests run with our own wallet in the app's real environment
+(a copy of a test runs with a real wallet extension instead: MetaMask, Rabby, Coinbase Wallet, Trust Wallet):
 its own chains through their RPCs, with a new account paid from a funded key on every start, or one kept
 account that a reset puts back before each test. Every signature request is reviewed. A test may have
 the user say no in the wallet (reject a signature, refuse to connect or to switch network); the other unhappy paths
@@ -23,8 +24,8 @@ packages/core     Shared types + zod schemas (Suite, Test, Action, Check, CodeAs
                   MakeGoal in make.ts; DrillTarget, ChainConfig, SigningReview, DrillEvent…). No IO.
 packages/db       Drizzle schema + client + AES-GCM secret helpers. Postgres (Supabase later). An app row holds its settings
                   (which account it is tested as, what a new account is paid) and its suite (setup, reset, notes, what may
-                  be signed); `tests`, `test_runs` and `makes` are tables (a repair is a row in `makes`). Helpers that
-                  read them are in src/tests.ts.
+                  be signed); `tests`, `test_runs` and `makes` are tables (a repair is a row in `makes`). A test row says
+                  which wallet it runs with and which test it is a copy of. Helpers that read them are in src/tests.ts.
 packages/engine   The backend that drills a dApp. No DB. Public API in src/api.ts.
   src/types.ts      Seams between engine modules (ChainController, WalletController, DrillSession, SigningReviewer, Llm, Inbox)
   src/chain/        The app's chains through their real RPCs, and chain detection. Nothing is forked
@@ -78,10 +79,25 @@ names it. Nothing in a run reads it.
 Accounts: `DrillTarget.account` is `new` (fresh keys on every start, account A paid what `fund` lists from
 `fundedKey`, then the setup) or `kept` (`fundedKey` or the kept accounts are the user, the setup once, the suite's
 `reset` lines before each test). Apps that make a user of every wallet they see belong on a kept account.
-A test may say what its own new account starts with (`Test.fund`, in place of the app's list; empty for an account
+A test may say what its own new account starts with (`Test.fund`, added to the app's list; empty for an account
 that holds nothing). New accounts paid by a key are made from that key and an id of the run (kept in the run's
 `test-accounts.json`), and what a test leaves on one is sent back to the key before the next account is paid
 (`run/sweep.ts`), so a suite runs again and again on the same funds.
+
+Wallets: a test runs with the wallet its `wallet` names (`WalletId` in core): `builtin`, the DappDrill wallet, when it
+names none, or a brand (`metamask`, `rabby`, `coinbase`, `trust`), which is that brand's real extension. Tests are made
+with the DappDrill wallet, and the app's settings say which brand it is listed as in the app. To test with another
+wallet a test is copied (`addCopies` in db; `tests.wallet`, and `tests.variant_of` pointing at the original, one copy
+per wallet): the copy has its own steps, results and repairs, and shares its original's name and group. A wallet that
+gets into the app another way than the default has a setup and reset of its own in `Suite.wallets` (read with
+`startOf`, written with `withStart`); it starts unrecorded, so the first run of its copies ends Couldn't verify and the
+repair that follows records it. `runSuite` and `repairSuite` do a suite a wallet at a time (`run/by-wallet.ts`), a
+result says what it ran with (`TestResult.wallet`), and a repair hands back what it changed by wallet
+(`Repaired.wallets`), never the default setup from a run with another wallet. A real wallet needs a shown Chromium, is
+set up with the test's own key, and answers as a user can (approve or refuse): a test that needs more ends Couldn't
+verify with the reason. A wallet's build is pinned by version and sha256 in its driver, fetched on first use or all at
+once with `pnpm wallets`, from `DAPPDRILL_WALLET_BUILDS` (a folder or URL prefix) before the wallet's own source. The
+design, and how to add a wallet: `docs/plans/wallets.md`.
 On new accounts a suite runs four tests at the same time, each in a browser of its own (`atOnce`, `--at-once n`, env
 `DAPPDRILL_AT_ONCE`); a test the key can't pay yet waits for another test's account to be sent back. On a kept
 account tests run one after another.
@@ -124,6 +140,8 @@ corepack pnpm site                       # marketing site (3100)
 corepack pnpm fixture                    # Harbor Vault test dApp: anvil :8545 + site :5173; prints the --key and --fund flags to test it with
 corepack pnpm cli make http://localhost:5173   # the CLI as users get it: make | run | repair
 corepack pnpm collect <run id> --key <hex> --chain id[=rpc]   # send back to the funding key what the accounts of a run that was cut short still hold; --fund chainId:token:amount names an ERC-20 to look for
+corepack pnpm wallets                    # fetch every pinned wallet extension into the cache (~/.cache/dappdrill, or DAPPDRILL_CACHE)
+corepack pnpm --filter @dappdrill/worker here <app id>   # an app's tests run in this process the worker's way (run, repair, run again), nothing sent to the queue; --wallet id, --only text, --test id
 corepack pnpm typecheck
 corepack pnpm suite <url> <suite.json>  # run a suite file with no model (fixtures/harbor-vault/tests.json, fixtures/pod/tests.json) and print each line's result and time; --runs n, --only text, --at-once n
 corepack pnpm repair <url> <suite.json> # write the suite file's lines as code again, with models: the setup and reset, then every test with a line that isn't code, or --only text; --dry
@@ -138,6 +156,7 @@ format: they print each line's result and time (and its cost, where models work)
 `--key <hex>` (the funded key), `--fund chainId[:token]:amount` (what a new account is paid, repeatable),
 `--chain id[=rpc]`, and `--target <a kept target.json: its accounts, chains and inbox>`, which means a kept account.
 `make` also takes `--starts-with chainId[:token]:amount|nothing` for what that one test's account starts with.
+`suite` and `repair` take `--wallet <id>`: these tests with this wallet in place of their own (as do the CLI's `run` and `repair`).
 
 Use `scripts/pnpm-locked.sh <pnpm args>` instead of bare pnpm when adding dependencies
 (several agents may share this checkout).

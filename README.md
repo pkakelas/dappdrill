@@ -26,6 +26,10 @@ transaction asks for unlimited approval of your tokens. DappDrill is built to ca
 - **Runs them with its own wallet.** An injected EIP-1193 / EIP-6963 wallet signs and sends on the
   chains your app uses, through their own RPCs. Nothing is forked, so an app whose server, indexer
   or second chain has to see the transaction works like any other.
+- **And with the wallets your users have.** Any test can be tested with another wallet: a copy of it
+  that runs with the real MetaMask, Rabby, Coinbase Wallet or Trust Wallet extension, set up with the
+  test's own key. A copy has its own steps and results, so what breaks with one wallet shows as that
+  wallet's failure and nothing else's.
 - **Checks what matters.** A check can compare figures within a tolerance, a balance before and
   after, a row in a table, or accept any of several outcomes when the app has more than one right
   answer.
@@ -91,6 +95,17 @@ The account the tests act as:
 --account new --key <hex> --fund 84532:0.05 --fund 84532:0x036C…CF7e:100   # a new account per start, sent this much
 --account kept --key <hex>                                                 # the same account on every run
 ```
+
+The wallet the tests run with:
+
+```bash
+dappdrill run --wallet rabby            # every test with the real Rabby extension in place of its own wallet
+dappdrill repair --wallet rabby         # record what Rabby does differently (the way into the app, most of the time)
+```
+
+A test in the file may name its wallet itself (`"wallet": "rabby"`); one that names none runs with
+DappDrill's own. A real wallet runs in a shown Chromium (on a server, a virtual display: see
+`Dockerfile.worker`), and its build is fetched once, checked against the sha256 pinned for it.
 
 The key can also come from `$DAPPDRILL_KEY`. With a kept account, the tests file's `reset` lines put
 the account back before each test (cancel what is open, withdraw what was deposited).
