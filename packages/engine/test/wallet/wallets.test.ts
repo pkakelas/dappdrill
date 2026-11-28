@@ -27,7 +27,6 @@ describe("the wallets", () => {
   });
 
   it("say plainly which can't be run yet", () => {
-    expect(() => driverFor("rabby")).toThrow("Tests with Rabby can't be run yet: DappDrill has no driver for its extension.");
     expect(() => driverFor("trust")).toThrow("Tests with Trust Wallet can't be run yet");
   });
 

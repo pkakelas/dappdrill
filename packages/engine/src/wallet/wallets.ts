@@ -8,9 +8,10 @@ import { Wallet } from "./builtin/wallet.js";
 import type { WalletDriver } from "./extension/driver.js";
 import { ExtensionWallet } from "./extension/wallet.js";
 import { metamask } from "./metamask/driver.js";
+import { rabby } from "./rabby/driver.js";
 import type { SessionWallet } from "./session-wallet.js";
 
-export const DRIVERS: WalletDriver[] = [metamask];
+export const DRIVERS: WalletDriver[] = [metamask, rabby];
 
 export interface WalletStart {
   chains: ChainController;
