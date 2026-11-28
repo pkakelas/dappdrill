@@ -5,13 +5,14 @@
 import { WALLET_NAME, type WalletId, type WalletProfileId } from "@dappdrill/core";
 import type { ChainController, WalletPolicy } from "../types.js";
 import { Wallet } from "./builtin/wallet.js";
+import { coinbase } from "./coinbase/driver.js";
 import type { WalletDriver } from "./extension/driver.js";
 import { ExtensionWallet } from "./extension/wallet.js";
 import { metamask } from "./metamask/driver.js";
 import { rabby } from "./rabby/driver.js";
 import type { SessionWallet } from "./session-wallet.js";
 
-export const DRIVERS: WalletDriver[] = [metamask, rabby];
+export const DRIVERS: WalletDriver[] = [metamask, rabby, coinbase];
 
 export interface WalletStart {
   chains: ChainController;
