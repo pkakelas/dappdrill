@@ -251,6 +251,17 @@ function tapProviders(binding: string, watchClicks: (report: (label: string | un
       }
     }
   };
+  // A wallet may define window.ethereum rather than set it, past the setter below, and so that nothing can
+  // replace it after: it is defined with the provider tapped.
+  const define = Object.defineProperty;
+  Object.defineProperty = function <T>(target: T, key: PropertyKey, desc: PropertyDescriptor & ThisType<unknown>): T {
+    if (target === window && key === "ethereum" && desc) {
+      const get = desc.get;
+      if (get) desc = { ...desc, get: function (this: unknown) { return tap(get.call(this)); } };
+      else if ("value" in desc) desc = { ...desc, value: tap(desc.value) };
+    }
+    return define(target, key, desc);
+  };
   if (Object.getOwnPropertyDescriptor(window, "ethereum")) check();
   else {
     let current: unknown;

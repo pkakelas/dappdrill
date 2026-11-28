@@ -70,6 +70,15 @@ const CASES: Record<string, string> = {
     out.push(window.ethereum !== p);
     await window.ethereum.request({ method: "eth_sendTransaction", params: [] });
     out.push(p.reached.includes("eth_sendTransaction"));`,
+  locked: `
+    // window.ethereum defined past any setter so that nothing replaces it, as a provider that ignores what is set on it.
+    const p = makeProvider();
+    const locked = new Proxy(p, { set: () => true, defineProperty: () => true });
+    Object.defineProperty(window, "ethereum", { get: () => locked, set: () => {}, configurable: false });
+    window.dispatchEvent(new Event("ethereum#initialized"));
+    out.push(window.ethereum !== locked);
+    await window.ethereum.request({ method: "eth_sendTransaction", params: [] });
+    out.push(p.reached.includes("eth_sendTransaction"));`,
   late: `
     await new Promise((r) => setTimeout(r, 100));
     window.ethereum = makeProvider();
@@ -157,6 +166,12 @@ describe("the provider tap", () => {
 
   it("puts a proxy in place of a window.ethereum that can't be assigned over", async () => {
     const { out, asks } = await open("readonly");
+    expect(out).toEqual([true, true]);
+    expect(asks()).toEqual(["eth_sendTransaction"]);
+  });
+
+  it("taps a window.ethereum a wallet defines so that nothing can replace it", async () => {
+    const { out, asks } = await open("locked");
     expect(out).toEqual([true, true]);
     expect(asks()).toEqual(["eth_sendTransaction"]);
   });

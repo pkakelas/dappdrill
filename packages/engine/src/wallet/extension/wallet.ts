@@ -51,7 +51,8 @@ const ANSWER_MS = 60_000;
 
 const within = (p: Promise<void>, ms: number) => Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
 
-const WARM_URL = "http://wallet.dappdrill.test/";
+// https: a wallet may show itself to no plain-http page but localhost's.
+const WARM_URL = "https://wallet.dappdrill.test/";
 const WARM_PAGE = `<title>Wallet</title><body><script>(async () => {
   for (;;) {
     try { if (window.ethereum) { document.body.textContent = "answered " + (await window.ethereum.request({ method: "eth_chainId" })); return; } } catch (e) {}

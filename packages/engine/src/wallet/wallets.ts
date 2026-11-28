@@ -9,8 +9,9 @@ import type { WalletDriver } from "./extension/driver.js";
 import { ExtensionWallet } from "./extension/wallet.js";
 import { metamask } from "./metamask/driver.js";
 import type { SessionWallet } from "./session-wallet.js";
+import { trust } from "./trust/driver.js";
 
-export const DRIVERS: WalletDriver[] = [metamask];
+export const DRIVERS: WalletDriver[] = [metamask, trust];
 
 export interface WalletStart {
   chains: ChainController;
