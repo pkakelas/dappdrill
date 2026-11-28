@@ -51,7 +51,8 @@ const ANSWER_MS = 60_000;
 
 const within = (p: Promise<void>, ms: number) => Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
 
-const WARM_URL = "http://wallet.dappdrill.test/";
+// https: a wallet may answer only pages served over it (and localhost), as Coinbase Wallet does.
+const WARM_URL = "https://wallet.dappdrill.test/";
 const WARM_PAGE = `<title>Wallet</title><body><script>(async () => {
   for (;;) {
     try { if (window.ethereum) { document.body.textContent = "answered " + (await window.ethereum.request({ method: "eth_chainId" })); return; } } catch (e) {}
@@ -82,6 +83,8 @@ export class ExtensionWallet implements SessionWallet {
   private readonly toRefuse = new Set<"connect" | "switch">();
   /** The wallet's screen is one: what is done on it is done one thing after another. */
   private turn: Promise<unknown> = Promise.resolve();
+  /** When the latest request is known to be asked about, or answered: the policy's answer is on the screen's turn by then. */
+  private decided: Promise<unknown> = Promise.resolve();
   private screens!: WalletScreens;
   /** The pages there were before the wallet was ready: none of them is the app's. */
   private readonly before = new Set<Page>();
@@ -236,7 +239,7 @@ export class ExtensionWallet implements SessionWallet {
     if (req.kind === "other") return;
     this.asks.set(req.id, asked);
     // A wallet answers at once what it asks nobody about: a site that is connected already, a request it won't take.
-    void within(done, UNASKED_MS).then((answered) => {
+    this.decided = within(done, UNASKED_MS).then((answered) => {
       if (answered) return;
       if (req.kind === "sign") return this.pol.autoSign ? this.auto(asked, true) : this.toSign(asked);
       const refuse = this.toRefuse.has(req.kind as "connect" | "switch");
@@ -385,6 +388,11 @@ export class ExtensionWallet implements SessionWallet {
     await this.queued(() => this.network(chainId));
     if (!this.connected) this.chain = chainId;
     this.log(`selected chain ${chainId}`);
+  }
+
+  async settled(): Promise<void> {
+    await this.decided;
+    await this.turn;
   }
 
   onRequest(cb: (req: WalletRequest) => void): () => void {

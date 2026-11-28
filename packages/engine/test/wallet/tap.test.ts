@@ -91,6 +91,7 @@ const CASES: Record<string, string> = {
     window.ethereum = makeProvider();
     await new Promise((r) => setTimeout(r, 50));
     window.ethereum.emit("chainChanged", "0x1");
+    window.ethereum.emit("chainChanged", 8453);
     window.ethereum.emit("accountsChanged", []);`,
 };
 
@@ -181,6 +182,8 @@ describe("the provider tap", () => {
       { type: "state", chainId: "0x7a69" },
       { type: "state", accounts: ["0x00000000000000000000000000000000000000aa"] },
       { type: "state", chainId: "0x1" },
+      // Coinbase Wallet sends it as a number.
+      { type: "state", chainId: "0x2105" },
       { type: "state", accounts: [] },
     ]);
   });

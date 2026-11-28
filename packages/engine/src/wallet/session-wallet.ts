@@ -50,6 +50,11 @@ export interface SessionWallet extends WalletController {
   nextSign(timeoutMs: number): Promise<PendingSignRequest>;
   /** The page loaded a new document or closed: what it asked has nobody left to answer. */
   pageGone(page: object): void;
+  /**
+   * Resolves once the wallet is done with what it does on its own after answering the page: a wallet that puts
+   * a site on its network only once it is connected. None for a wallet that does nothing after answering.
+   */
+  settled?(): Promise<void>;
   /** The session is closing. */
   closeAll(): Promise<void>;
   /** The session that carries on from this storage state carries on with this wallet too. While the browser is open. */

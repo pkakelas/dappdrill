@@ -193,7 +193,10 @@ function tapProviders(binding: string, watchClicks: (report: (label: string | un
     ours.add(out as object);
     const on = provider.on;
     if (typeof on === "function") {
-      on.call(p, "chainChanged", (chainId: unknown) => typeof chainId === "string" && tell({ type: "state", chainId }));
+      // Some wallets (Coinbase Wallet) send the chain id as a number.
+      on.call(p, "chainChanged", (chainId: unknown) =>
+        typeof chainId === "string" ? tell({ type: "state", chainId }) : typeof chainId === "number" && tell({ type: "state", chainId: `0x${chainId.toString(16)}` }),
+      );
       on.call(p, "accountsChanged", (accounts: unknown) => Array.isArray(accounts) && tell({ type: "state", accounts: plain(accounts) as unknown[] }));
     }
     // Where the provider is as the document starts, asked past our wrappers so it isn't taken for the app asking.

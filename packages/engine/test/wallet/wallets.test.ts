@@ -21,7 +21,8 @@ describe("the wallets", () => {
     for (const d of DRIVERS) {
       expect(d.build.sha256).toMatch(/^[0-9a-f]{64}$/);
       expect(d.build.url).toMatch(/^https:\/\//);
-      expect(d.build.url).toContain(d.build.version);
+      // The Chrome Web Store writes the version in the file name with underscores.
+      expect(d.build.url.replaceAll("_", ".")).toContain(d.build.version);
     }
     expect(driverFor("metamask").build).toMatchObject({ version: "13.50.0", sha256: "b759caca275dec1a10edfebb9d1de1d26589a92104d8b0523ec442930e20e47c" });
   });
