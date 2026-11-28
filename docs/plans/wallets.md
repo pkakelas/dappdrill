@@ -194,14 +194,16 @@ seen with the pinned builds, so a result that surprises can be told from a fault
 - **Coinbase Wallet** keeps a network per site and offers it only once the site is connected, so the driver
   sets it right after the connection (Settings, Connected dapps: about 12 s on every connect). A site that
   first connects in a carried session starts on Ethereum. Its built-in networks use Coinbase's RPCs, not the
-  run's. It stays connected to a site that disconnected on its own side, so a test that refuses a second
-  connection has nothing to refuse and ends Couldn't verify. It asks for its password again before a
-  signature in a carried session.
+  run's. It stays connected to a site that disconnected on its own side, and it switches to a network it
+  knows without asking: a test that refuses a second connection, or a network switch, has nothing to refuse
+  and ends Couldn't verify. It sets a fee with no headroom, so on a chain whose base fee is moving the node
+  can refuse the transaction ("max fee per gas less than block base fee", seen on Arbitrum Sepolia): the
+  line ends Couldn't verify with what the wallet said, and a later run goes through. It asks for its password
+  again before a signature in a carried session.
 - **Trust Wallet** shows itself on https pages and localhost only, and answers `eth_accounts` with nothing
   for the first moments of a page: an app that reads its accounts once, at load, starts disconnected and has
   to be connected by a line of the test. Its network is one for all sites, chosen with a switch request
   from a page of ours and added under Settings, Developer when it is unknown. It warns about a contract it
   doesn't know ("Critical Risk Alert"): the driver goes on past it, as a user can, and the log says so.
 
-Not tried yet: selecting the second account in Coinbase Wallet from its account switcher, and Coinbase
-Wallet refusing a connection or a network switch.
+Not tried yet: selecting the second account in Coinbase Wallet from its account switcher.
