@@ -56,6 +56,20 @@ describe.skipIf(!db)("addCopies", () => {
     });
   });
 
+  it("leaves a line that names the default wallet's brand for a repair to write for the copy's wallet", async () => {
+    await withApp(async (tx, app) => {
+      await tx.update(tests).set({ steps: [line("Disconnect MetaMask"), line("Deposit")] }).where(eq(tests.id, app.deposit));
+      const [rabby] = await addCopies(tx, app.id, [app.deposit], "rabby");
+      expect(rabby!.steps).toEqual([{ type: "action", by: "llm", do: "Disconnect Rabby" }, line("Deposit")]);
+      // The real MetaMask is listed under the name the default wallet has here.
+      const [metamask] = await addCopies(tx, app.id, [app.deposit], "metamask");
+      expect(metamask!.steps).toEqual([line("Disconnect MetaMask"), line("Deposit")]);
+      await tx.update(tests).set({ steps: [line("Pick MetaMask")] }).where(eq(tests.id, app.deposit));
+      expect(await takeOriginalSteps(tx, rabby!.id)).toBe(true);
+      expect((await tx.select().from(tests).where(eq(tests.id, rabby!.id)))[0]!.steps).toEqual([{ type: "action", by: "llm", do: "Pick Rabby" }]);
+    });
+  });
+
   it("makes each copy once, and a copy asked of a copy is one more of the original's", async () => {
     await withApp(async (tx, app) => {
       const [copy] = await addCopies(tx, app.id, [app.deposit], "rabby");

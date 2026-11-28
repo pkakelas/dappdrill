@@ -3,7 +3,7 @@
  * Anything that needs a job returns ids; the caller sends the job.
  */
 import { and, asc, count, desc, eq, gte, inArray, lte, max, min, or, sql, type SQL } from "drizzle-orm";
-import { DEFAULT_WALLET, newId, setupForWallet, Suite, Test, WalletId, withStart, type Fault, type LineResult, type Verdict } from "@dappdrill/core";
+import { DEFAULT_WALLET, linesForWallet, newId, setupForWallet, Suite, Test, WalletId, withStart, type Fault, type LineResult, type Verdict, type WalletProfileId } from "@dappdrill/core";
 import type { Db } from "./client.js";
 import { apps, makes, testRuns, tests, type RepairState, type RunStatus, type Trigger } from "./schema/app.js";
 
@@ -72,12 +72,27 @@ export async function addTest(db: Conn, appId: string, test: Test, faults: Fault
   return id;
 }
 
+/** The brand the app lists the default wallet as. */
+const listedAsOf = (app: { settings: { wallets: WalletProfileId[] } }): WalletProfileId => app.settings.wallets[0] ?? "metamask";
+
+/** What a copy takes of its original: all a run reads, with the lines that name the default wallet's brand left for a repair to write for this one. */
+const taken = (t: TestRow, wallet: WalletId, listedAs: WalletProfileId) => ({
+  goal: t.goal,
+  details: t.details,
+  startPath: t.startPath,
+  values: t.values,
+  steps: linesForWallet(t.steps, wallet, listedAs),
+  cleanup: linesForWallet(t.cleanup, wallet, listedAs),
+  fund: t.fund,
+});
+
 /**
  * Copies of these tests that run with another wallet, made in one go. A copy has the test's name, group, goal, lines,
  * values, funds and faults, and sits beside it in the list. A copy asked of a copy is one more of its original's,
  * and none is made where the original has one for the wallet already, or runs with it itself. When the wallet
  * isn't the one the app lists the default as, the app needs a way in for it of its own: the default setup's
- * lines with the wallet's name, to record in the repair its first run asks for. Returns the copies made.
+ * lines with the wallet's name, to record in the repair its first run asks for, as are the copy's own lines
+ * that name the default's brand. Returns the copies made.
  */
 export async function addCopies(db: Conn, appId: string, testIds: string[], wallet: WalletId): Promise<TestRow[]> {
   const asked = WalletId.parse(wallet);
@@ -85,6 +100,7 @@ export async function addCopies(db: Conn, appId: string, testIds: string[], wall
     // Locked first, so two of these side by side make each copy once and the app's setup for the wallet once.
     const [app] = await tx.select().from(apps).where(eq(apps.id, appId)).for("update");
     if (!app || testIds.length === 0) return [];
+    const listedAs = listedAsOf(app);
     const picked = await tx.select({ id: tests.id, of: tests.variantOf }).from(tests).where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
     const rootIds = [...new Set(picked.map((t) => t.of ?? t.id))];
     if (rootIds.length === 0) return [];
@@ -94,10 +110,9 @@ export async function addCopies(db: Conn, appId: string, testIds: string[], wall
     if (missing.length === 0) return [];
     const made = await tx
       .insert(tests)
-      .values(missing.map((t) => ({ id: newId("test"), appId, name: t.name, goal: t.goal, details: t.details, group: t.group, startPath: t.startPath, values: t.values, steps: t.steps, cleanup: t.cleanup, fund: t.fund, faults: t.faults, position: t.position, wallet: asked, variantOf: t.id })))
+      .values(missing.map((t) => ({ id: newId("test"), appId, name: t.name, group: t.group, ...taken(t, asked, listedAs), faults: t.faults, position: t.position, wallet: asked, variantOf: t.id })))
       .onConflictDoNothing()
       .returning();
-    const listedAs = app.settings.wallets[0] ?? "metamask";
     const setup = app.suite.wallets?.[asked] ? undefined : setupForWallet(app.suite.setup, asked, listedAs);
     if (made.length > 0 && setup) await tx.update(apps).set({ suite: withStart(app.suite, asked, { setup }) }).where(eq(apps.id, appId));
     return made;
@@ -129,10 +144,11 @@ export async function takeOriginalSteps(db: Conn, copyId: string): Promise<boole
   return db.transaction(async (tx) => {
     const [copy] = await tx.select().from(tests).where(eq(tests.id, copyId)).for("update");
     const [original] = copy?.variantOf ? await tx.select().from(tests).where(eq(tests.id, copy.variantOf)) : [];
-    if (!copy || !original) return false;
+    const [app] = copy ? await tx.select({ settings: apps.settings }).from(apps).where(eq(apps.id, copy.appId)) : [];
+    if (!copy || !original || !app) return false;
     await tx
       .update(tests)
-      .set({ goal: original.goal, details: original.details, startPath: original.startPath, values: original.values, steps: original.steps, cleanup: original.cleanup, fund: original.fund, ...touched() })
+      .set({ ...taken(original, rowWallet(copy), listedAsOf(app)), ...touched() })
       .where(eq(tests.id, copyId));
     return true;
   });

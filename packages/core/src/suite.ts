@@ -319,6 +319,12 @@ export function walletsOf(suite: Pick<Suite, "tests">): WalletId[] {
   return WalletId.options.filter((w) => used.has(w));
 }
 
+/** Whether a text names the brand the default wallet is listed as, and the text with this wallet's name in its place. */
+function brandIn(listedAs: WalletProfileId, wallet: WalletId) {
+  const brand = WALLET_NAME[listedAs];
+  return { names: (text: string) => text.toLowerCase().includes(brand.toLowerCase()), renamed: (text: string) => text.replace(new RegExp(brand, "gi"), WALLET_NAME[wallet]) };
+}
+
 /**
  * The setup a wallet needs of its own when the default one is listed in the app under another name: the same
  * lines with no recording, since a recording picks the default's name, and with this wallet's name where the
@@ -326,8 +332,25 @@ export function walletsOf(suite: Pick<Suite, "tests">): WalletId[] {
  */
 export function setupForWallet(setup: Part | undefined, wallet: WalletId, listedAs: WalletProfileId): Part | undefined {
   if (!setup || wallet === DEFAULT_WALLET || wallet === listedAs) return undefined;
-  const named = (text: string) => text.replaceAll(WALLET_NAME[listedAs], WALLET_NAME[wallet]);
-  return { ...setup, steps: setup.steps.map((line): Action => ({ type: "action", by: "llm", do: named(line.do) })) };
+  const { renamed } = brandIn(listedAs, wallet);
+  return { ...setup, steps: setup.steps.map((line): Action => ({ type: "action", by: "llm", do: renamed(line.do) })) };
+}
+
+/**
+ * A test's lines for its copy with a wallet the app lists under another name than the default one's. A line that
+ * names the default's, in its sentence or in its code ("Pick MetaMask" in the list of wallets), says this
+ * wallet's instead and loses the code, which was written for that name: repairing writes it again. Every
+ * other line is kept as it is.
+ */
+export function linesForWallet(lines: Action[], wallet: WalletId, listedAs: WalletProfileId): Action[];
+export function linesForWallet(lines: (Action | Check)[], wallet: WalletId, listedAs: WalletProfileId): (Action | Check)[];
+export function linesForWallet(lines: (Action | Check)[], wallet: WalletId, listedAs: WalletProfileId): (Action | Check)[] {
+  if (wallet === DEFAULT_WALLET || wallet === listedAs) return lines;
+  const { names, renamed } = brandIn(listedAs, wallet);
+  return lines.map((line) => {
+    if (!names(JSON.stringify(line))) return line;
+    return line.type === "action" ? { type: "action", by: "llm", do: renamed(line.do) } : { type: "check", by: "llm", claim: renamed(line.claim) };
+  });
 }
 
 /**

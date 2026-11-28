@@ -55,6 +55,11 @@ in a browser that has W, records it, and the copies are run again. When W is the
 wallet is listed as, the default setup's recording fits the real extension too and nothing is added.
 A repair done with W never rewrites the default setup: what it changes is kept under W.
 
+A copy's own lines get the same treatment, one line at a time (`linesForWallet` in core): a line that
+names the brand the default is listed as, in its sentence or in its code ("Click Disconnect MetaMask"),
+says W's name instead and loses its code, so the same repair writes it for W. Every other line keeps
+its code, which is what makes a copy cheap: most lines never mention a wallet.
+
 ## Engine
 
 ```
