@@ -53,6 +53,8 @@ const within = (p: Promise<void>, ms: number) => Promise.race([p.then(() => true
 
 // https: a wallet may show itself to no plain-http page but localhost's, as Coinbase Wallet and Trust Wallet do.
 const WARM_URL = "https://wallet.dappdrill.test/";
+/** Pages of ours a driver asks the wallet from (the one above, the one Trust Wallet's network is chosen from): what they ask is no part of the test. */
+const OURS = /^https:\/\/[a-z-]+\.dappdrill\.test\//;
 const WARM_PAGE = `<title>Wallet</title><body><script>(async () => {
   for (;;) {
     try { if (window.ethereum) { document.body.textContent = "answered " + (await window.ethereum.request({ method: "eth_chainId" })); return; } } catch (e) {}
@@ -146,6 +148,7 @@ export class ExtensionWallet implements SessionWallet {
     this.log(`${this.extension?.carried ? "unlocked" : "set up"} in ${Date.now() - t0}ms`);
 
     await context.exposeBinding(TAP_BINDING, (source, told: Tapped) => {
+      if (OURS.test(source.page.url())) return;
       side.touch();
       const main = source.frame === source.page.mainFrame();
       if (told.type === "click") side.clicked(told.label);
