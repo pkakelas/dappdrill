@@ -23,8 +23,21 @@ export const trust: WalletDriver = {
 /**
  * A page of ours that a site's network is chosen from. Trust Wallet has no screen for the network of a site
  * that isn't connected: it is the one the last such site switched to. It shows itself on https pages only.
+ * The page asks for the chain in its address when its button is pressed and writes what it was answered:
+ * a script of ours wouldn't see the wallet in every browser (a stealth one runs ours in a world of its own).
  */
 const SITE_URL = "https://network.dappdrill.test/";
+const SITE_PAGE = `<title>Network</title><body><button id="switch">Switch</button><pre id="said"></pre><script>
+const said = document.getElementById("said");
+document.getElementById("switch").onclick = async () => {
+  said.textContent = "";
+  while (!window.ethereum) await new Promise((r) => setTimeout(r, 50));
+  window.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: location.hash.slice(1) }] }).then(
+    () => (said.textContent = "switched"),
+    (e) => (said.textContent = JSON.stringify({ code: e.code, message: e.message })),
+  );
+};
+</script>`;
 
 type RpcError = { code: number; message: string };
 
@@ -41,20 +54,18 @@ function screens(context: BrowserContext, id: string, log: (m: string) => void):
   // The tab offering to add a wallet, opened on every start, shows nothing the tests need.
   const closeOnboarding = () => Promise.all(ui.onboardingTabs(context, id).map((p) => p.close().catch(() => {})));
 
-  /** Asks Trust Wallet from `site` to switch to the chain, and agrees when it asks. Undefined once switched. */
-  const switchFrom = async (site: Page, chainId: string): Promise<RpcError | undefined> => {
-    const switching = site.evaluate(
-      (chainId) =>
-        (window as unknown as { ethereum: { request(r: unknown): Promise<unknown> } }).ethereum
-          .request({ method: "wallet_switchEthereumChain", params: [{ chainId }] })
-          .then(() => undefined, (e: RpcError) => ({ code: e.code, message: e.message })),
-      chainId,
-    );
+  /** Has `site` ask Trust Wallet to switch to the chain in its address, and agrees when it asks. Undefined once switched. */
+  const switchFrom = async (site: Page): Promise<RpcError | undefined> => {
+    await site.locator("#switch").click();
+    const said = site.locator("#said:not(:empty)");
     let done = false;
-    void switching.then(() => (done = true), () => (done = true));
+    const answered = said.waitFor({ timeout: 60_000 }).then(() => (done = true), () => (done = true));
     const ask = await ui.asked(context, id, () => done, 30_000);
     await ask?.yes.click();
-    return switching;
+    await answered;
+    const answer = await said.textContent({ timeout: 1_000 }).catch(() => null);
+    if (!answer) return { code: -32603, message: "it gave no answer" };
+    return answer === "switched" ? undefined : (JSON.parse(answer) as RpcError);
   };
 
   return {
@@ -75,17 +86,16 @@ function screens(context: BrowserContext, id: string, log: (m: string) => void):
     },
     async useNetwork(network) {
       const chainId = `0x${network.id.toString(16)}`;
-      await context.route(SITE_URL, (route) => route.fulfill({ contentType: "text/html", body: "<title>Network</title>" }));
+      await context.route(SITE_URL, (route) => route.fulfill({ contentType: "text/html", body: SITE_PAGE }));
       const site = await context.newPage();
       try {
-        await site.goto(SITE_URL);
-        await site.waitForFunction(() => "ethereum" in window, undefined, { timeout: 30_000 });
-        let error = await switchFrom(site, chainId);
+        await site.goto(`${SITE_URL}#${chainId}`);
+        let error = await switchFrom(site);
         if (error?.code === 4902) {
           const rpcUrl = network.rpcUrl;
           if (!rpcUrl) throw new Error(`Trust Wallet has no network with chain id ${network.id}, and the run has no RPC to add it with.`);
           await onHome((page) => ui.addNetwork(page, id, { ...network, rpcUrl }));
-          error = await switchFrom(site, chainId);
+          error = await switchFrom(site);
         }
         if (error) throw new Error(`Trust Wallet didn't switch to ${network.name} (chain ${network.id}): ${error.message}`);
       } finally {
