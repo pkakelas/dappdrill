@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Test } from "@dappdrill/core";
+import { Test, WalletProfileId } from "@dappdrill/core";
 import type { WalletDriver } from "../../src/wallet/extension/driver.js";
 import { ExtensionWallet } from "../../src/wallet/extension/wallet.js";
 import { DRIVERS, driverFor, sessionWallet } from "../../src/wallet/wallets.js";
@@ -27,8 +27,8 @@ describe("the wallets", () => {
     expect(driverFor("metamask").build).toMatchObject({ version: "13.50.0", sha256: "b759caca275dec1a10edfebb9d1de1d26589a92104d8b0523ec442930e20e47c" });
   });
 
-  it("say plainly which can't be run yet", () => {
-    expect(() => driverFor("trust")).toThrow("Tests with Trust Wallet can't be run yet");
+  it("cover every wallet a test can be run with", () => {
+    for (const id of WalletProfileId.options) expect(driverFor(id).id).toBe(id);
   });
 
   it("give the DappDrill wallet for builtin, with no extension to load", async () => {

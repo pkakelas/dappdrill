@@ -51,7 +51,7 @@ const ANSWER_MS = 60_000;
 
 const within = (p: Promise<void>, ms: number) => Promise.race([p.then(() => true), new Promise<boolean>((r) => setTimeout(() => r(false), ms))]);
 
-// https: a wallet may answer only pages served over it (and localhost), as Coinbase Wallet does.
+// https: a wallet may show itself to no plain-http page but localhost's, as Coinbase Wallet and Trust Wallet do.
 const WARM_URL = "https://wallet.dappdrill.test/";
 const WARM_PAGE = `<title>Wallet</title><body><script>(async () => {
   for (;;) {

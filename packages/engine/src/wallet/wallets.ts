@@ -11,8 +11,9 @@ import { ExtensionWallet } from "./extension/wallet.js";
 import { metamask } from "./metamask/driver.js";
 import { rabby } from "./rabby/driver.js";
 import type { SessionWallet } from "./session-wallet.js";
+import { trust } from "./trust/driver.js";
 
-export const DRIVERS: WalletDriver[] = [metamask, rabby, coinbase];
+export const DRIVERS: WalletDriver[] = [metamask, rabby, coinbase, trust];
 
 export interface WalletStart {
   chains: ChainController;
