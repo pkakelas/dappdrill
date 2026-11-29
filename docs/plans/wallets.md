@@ -198,7 +198,9 @@ seen with the pinned builds, so a result that surprises can be told from a fault
   knows without asking: a test that refuses a second connection, or a network switch, has nothing to refuse
   and ends Couldn't verify. It sets a fee with no headroom, so on a chain whose base fee is moving the node
   can refuse the transaction ("max fee per gas less than block base fee", seen on Arbitrum Sepolia): the
-  line ends Couldn't verify with what the wallet said, and a later run goes through. It asks for its password
+  line ends Couldn't verify with what the wallet said, and a run goes through only when the base fee holds
+  still. The window it asks about an app's transaction in shows the fee ("$0" there) with nothing to choose
+  or type, so the driver has no fee to raise, as a user has none. It asks for its password
   again before a signature in a carried session.
 - **Trust Wallet** shows itself on https pages and localhost only, and answers `eth_accounts` with nothing
   for the first moments of a page: an app that reads its accounts once, at load, starts disconnected and has
