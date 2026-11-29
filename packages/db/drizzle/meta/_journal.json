@@ -183,6 +183,13 @@
       "when": 1795863979248,
       "tag": "0025_test_fund_adds",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795865214141,
+      "tag": "0026_test_wallet",
+      "breakpoints": true
     }
   ]
 }

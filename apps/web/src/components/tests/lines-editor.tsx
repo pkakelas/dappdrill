@@ -1,5 +1,6 @@
 "use client";
 
+import { DEFAULT_WALLET, WALLET_NAME, type WalletId } from "@dappdrill/core";
 import { ArrowDown, ArrowUp, Plus, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useState, useTransition, type ReactNode } from "react";
@@ -185,9 +186,24 @@ const WORDS = {
 /**
  * What every test starts from: the page the setup opens and the lines it does there, such as
  * connecting the wallet. The reset is the same for a kept account: what puts it back before each test.
- * Saving with no lines removes it.
+ * Saving with no lines removes it. With another `wallet` it is what that wallet's tests start from; while it
+ * has none of its own (`shared`) it shows the default wallet's, and editing gives it its own.
  */
-export function SetupEditor({ appId, which = "setup", setup, canEdit }: { appId: string; which?: "setup" | "reset"; setup?: { startPath: string; steps: { text: string; code: boolean }[] }; canEdit: boolean }) {
+export function SetupEditor({
+  appId,
+  which = "setup",
+  wallet = DEFAULT_WALLET,
+  shared = false,
+  setup,
+  canEdit,
+}: {
+  appId: string;
+  which?: "setup" | "reset";
+  wallet?: WalletId;
+  shared?: boolean;
+  setup?: { startPath: string; steps: { text: string; code: boolean }[] };
+  canEdit: boolean;
+}) {
   const [editing, setEditing] = useState(false);
   const [startPath, setStartPath] = useState(setup?.startPath ?? "/");
   const [rows, setRows] = useState<Row[]>([]);
@@ -195,10 +211,15 @@ export function SetupEditor({ appId, which = "setup", setup, canEdit }: { appId:
   const [pending, start] = useTransition();
   const router = useRouter();
   const words = WORDS[which];
+  const other = wallet !== DEFAULT_WALLET;
+  const id = other ? `${which}-${wallet}` : which;
+  // Another wallet's lines taken out leave its tests starting as the default wallet's.
+  const gone = other ? `No steps means its tests start as those with the ${WALLET_NAME[DEFAULT_WALLET]} do.` : words.gone;
 
   if (!editing)
     return (
       <div className="flex flex-col gap-4">
+        {shared && <p className="text-sm text-muted-foreground">The same as the {WALLET_NAME[DEFAULT_WALLET]}&apos;s. Editing it gives {WALLET_NAME[wallet]} its own.</p>}
         {setup && setup.steps.length > 0 ? (
           <div className="flex flex-col gap-2">
             <p className="text-sm text-muted-foreground">
@@ -230,7 +251,7 @@ export function SetupEditor({ appId, which = "setup", setup, canEdit }: { appId:
               setEditing(true);
             }}
           >
-            {setup ? words.edit : words.add}
+            {setup || shared ? words.edit : words.add}
           </Button>
         )}
       </div>
@@ -238,7 +259,7 @@ export function SetupEditor({ appId, which = "setup", setup, canEdit }: { appId:
 
   const save = () =>
     start(async () => {
-      const r = await saveSetupAction(appId, { startPath, steps: rows.map((l) => l.text.trim()).filter(Boolean) }, which);
+      const r = await saveSetupAction(appId, { startPath, steps: rows.map((l) => l.text.trim()).filter(Boolean) }, which, wallet);
       if (r.error) return setError(r.error);
       setEditing(false);
       router.refresh();
@@ -252,14 +273,14 @@ export function SetupEditor({ appId, which = "setup", setup, canEdit }: { appId:
         save();
       }}
     >
-      <Field id={`${which}-start`} label="Starts on">
-        <Input id={`${which}-start`} value={startPath} disabled={pending} onChange={(e) => setStartPath(e.target.value)} className="bg-background font-mono text-sm" />
+      <Field id={`${id}-start`} label="Starts on">
+        <Input id={`${id}-start`} value={startPath} disabled={pending} onChange={(e) => setStartPath(e.target.value)} className="bg-background font-mono text-sm" />
       </Field>
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Steps</span>
         <Rows rows={rows} onChange={setRows} kinds={false} disabled={pending} />
       </div>
-      <Footer error={error} pending={pending} note={`A step you add or reword needs a repair before a run can do it. ${words.gone}`} onCancel={() => setEditing(false)} />
+      <Footer error={error} pending={pending} note={`A step you add or reword needs a repair before a run can do it. ${gone}`} onCancel={() => setEditing(false)} />
     </form>
   );
 }

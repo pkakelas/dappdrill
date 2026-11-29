@@ -8,6 +8,7 @@ import { NOTHING_TO_DO } from "../../src/run/running.js";
 import { openSuite, type Fresh, type OpenSuite } from "../../src/run/suite.js";
 
 // A repair is told how runs went: the runs themselves are scripted here.
+vi.mock("../../src/wallet/extension/build.js", async (original) => ({ ...(await original<typeof import("../../src/wallet/extension/build.js")>()), unpacked: vi.fn(async () => "/nowhere") }));
 vi.mock("../../src/run/suite.js", async (original) => ({ ...(await original<typeof import("../../src/run/suite.js")>()), openSuite: vi.fn() }));
 
 const click = { kind: "click" as const, target: { role: "button", name: "Deposit" } };
@@ -200,7 +201,7 @@ describe("repairSuite", () => {
     fresh?: Partial<Fresh>[];
     account?: "kept" | "new";
   }
-  let opens: { suite: Suite; byModel?: boolean; closed: boolean; models: boolean[]; ran: Test[] }[];
+  let opens: { suite: Suite; byModel?: boolean; wallet?: string; closed: boolean; models: boolean[]; ran: Test[] }[];
   /** What a model is asked to write as code, and what it answers, in order. */
   let checks: object[];
   let wrote: string[];
@@ -210,7 +211,7 @@ describe("repairSuite", () => {
     vi.mocked(openSuite).mockImplementation(async (input, _sink, more) => {
       const script = each[opens.length];
       if (!script) throw new Error("opened more often than expected");
-      const here = { suite: input.suite, byModel: more?.byModel, closed: false, models: [] as boolean[], ran: [] as Test[] };
+      const here = { suite: input.suite, byModel: more?.byModel, wallet: more?.wallet, closed: false, models: [] as boolean[], ran: [] as Test[] };
       opens.push(here);
       const runs = [...(script.runs ?? [])];
       const fresh = [...(script.fresh ?? [])];
@@ -354,6 +355,29 @@ describe("repairSuite", () => {
     expect(opens[0]!.suite.reset!.steps[0]).toMatchObject({ run: [] });
     expect(out.reset).toEqual({ startPath: "/orders", steps: [recorded("Cancel the open order.")] });
     expect(out.setup).toBeUndefined();
+  });
+
+  it("repairs a wallet's own setup with that wallet, keeps it under the wallet, and hands the tests back in the suite's order", async () => {
+    const setup = { startPath: "/", steps: [recorded("Connect the wallet.")] };
+    const own = { startPath: "/", steps: [unrecorded("Connect MetaMask.")] };
+    const mm = { ...drafted, id: "mm", wallet: "metamask" as const };
+    opening({ setup: [lineOf(setup.steps[0]!, "p", true)], runs: ["pp", "pp", "pp"] }, { setup: [lineOf(own.steps[0]!, "p", true)] }, { runs: ["pp", "pp", "pp"] });
+    checks = [{ expect: { kind: "shows", text: "Went" } }, { expect: { kind: "shows", text: "Went" } }];
+    const out = await repairSuite(input(suiteOf([mm, drafted], { setup, wallets: { metamask: { setup: own } } })));
+
+    // The default wallet's tests first, each wallet in a browser of its own with its own setup.
+    expect(opens.map((o) => [o.wallet, o.byModel, o.suite.setup, o.suite.tests.map((t) => t.id)])).toEqual([
+      ["builtin", true, setup, ["drafted"]],
+      ["metamask", true, own, ["mm"]],
+      ["metamask", undefined, { startPath: "/", steps: [recorded("Connect MetaMask.")] }, ["mm"]],
+    ]);
+    // What was recorded with MetaMask is kept under it: the default's setup is not written.
+    expect(out.setup).toBeUndefined();
+    expect(out.wallets).toEqual({ metamask: { setup: { startPath: "/", steps: [recorded("Connect MetaMask.")] } } });
+    expect(out.tests.map((t) => [t.testId, t.test?.wallet])).toEqual([
+      ["mm", "metamask"],
+      ["drafted", undefined],
+    ]);
   });
 
   it("gives every test the reason when the first start couldn't be made, or the spending limit is reached", async () => {

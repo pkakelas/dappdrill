@@ -8,7 +8,7 @@
 import { z } from "zod";
 import { Fund } from "./run.js";
 import { SigningReview } from "./signing.js";
-import { Step } from "./script.js";
+import { DEFAULT_WALLET, Step, WALLET_NAME, WalletId, type WalletProfileId } from "./script.js";
 
 /** One thing done in the browser or the wallet: open, click, type, choose, press, wait, approve or reject. */
 export const BrowserAction = Step;
@@ -222,8 +222,12 @@ export const Test = z.object({
    * nothing there.
    */
   fund: z.array(Fund).optional(),
+  /** The wallet it runs with. Left out: the default one. A recording is of one wallet, so a test has one. */
+  wallet: WalletId.optional(),
 });
 export type Test = z.infer<typeof Test>;
+
+export const walletOf = (test: Pick<Test, "wallet">): WalletId => test.wallet ?? DEFAULT_WALLET;
 
 /** The test with this run's values written in, and the values that were picked. */
 export function fillValues(test: Test, random: () => number = Math.random): { test: Test; values: Record<string, string> } {
@@ -254,15 +258,31 @@ export function withNotes(notes: Note[], texts: string[], from: Note["from"]): N
   return [...notes.map((n) => (n.from === "unkept" && sure.has(n.text) ? { ...n, from } : n)), ...texts.filter((text, i) => !known.has(text) && texts.indexOf(text) === i).map((text) => ({ text, from }))];
 }
 
-/** The tests of one app, and what is done once before them so each starts as a user who is already in. */
-export const Suite = z.object({
+/** Lines done before a test's own: the setup, or the reset. */
+export const Part = z.object({ startPath: z.string().default("/"), steps: z.array(Action).min(1) });
+export type Part = z.infer<typeof Part>;
+
+/** What every test of one wallet starts from. */
+export const Start = z.object({
   /** Done once in a browser of its own: connect, sign in, get funds. Every test starts from where it ends. */
-  setup: z.object({ startPath: z.string().default("/"), steps: z.array(Action).min(1) }).optional(),
+  setup: Part.optional(),
   /**
    * Done before each test on a kept account, from where the setup ends: put the account back to where a test
    * expects it (cancel every open order, close every position). Not used with new accounts, which start clean.
    */
-  reset: z.object({ startPath: z.string().default("/"), steps: z.array(Action).min(1) }).optional(),
+  reset: Part.optional(),
+});
+export type Start = z.infer<typeof Start>;
+
+/** The tests of one app, and what is done once before them so each starts as a user who is already in. */
+export const Suite = Start.extend({
+  /**
+   * The setup and the reset of the tests that run with another wallet than the default one, where its way
+   * into the app is its own (another name to pick in the app's list). A wallet with none here starts as
+   * the default one does. Read with startOf, written with withStart. Left out by every suite kept before there
+   * were other wallets, so it has no default to rely on.
+   */
+  wallets: z.partialRecord(WalletId, Start).optional(),
   notes: z.array(Note).default([]),
   /**
    * What may be approved in the wallet. "setup": only while setting up (signing in), nothing in a
@@ -273,6 +293,65 @@ export const Suite = z.object({
   tests: z.array(Test).default([]),
 });
 export type Suite = z.infer<typeof Suite>;
+
+type Starts = Pick<Suite, "setup" | "reset" | "wallets">;
+
+/** What the tests of this wallet start from: its own setup and reset, or the default wallet's where it has none. */
+export function startOf(suite: Starts, wallet: WalletId): Start {
+  const own = wallet === DEFAULT_WALLET ? undefined : suite.wallets?.[wallet];
+  return { setup: own?.setup ?? suite.setup, reset: own?.reset ?? suite.reset };
+}
+
+/** The suite with this wallet's setup or reset changed. Another wallet's is never touched, the default's least of all. */
+export function withStart<S extends Starts>(suite: S, wallet: WalletId, start: Start): S {
+  if (wallet === DEFAULT_WALLET) return { ...suite, ...start };
+  return { ...suite, wallets: { ...suite.wallets, [wallet]: { ...suite.wallets?.[wallet], ...start } } };
+}
+
+/** The suite as the tests of one wallet see it: their setup and reset, and only them. */
+export function suiteFor(suite: Suite, wallet: WalletId): Suite {
+  return { ...suite, ...startOf(suite, wallet), wallets: undefined, tests: suite.tests.filter((t) => walletOf(t) === wallet) };
+}
+
+/** The wallets the suite's tests run with, the default one first. */
+export function walletsOf(suite: Pick<Suite, "tests">): WalletId[] {
+  const used = new Set(suite.tests.map(walletOf));
+  return WalletId.options.filter((w) => used.has(w));
+}
+
+/** Whether a text names the brand the default wallet is listed as, and the text with this wallet's name in its place. */
+function brandIn(listedAs: WalletProfileId, wallet: WalletId) {
+  const brand = WALLET_NAME[listedAs];
+  return { names: (text: string) => text.toLowerCase().includes(brand.toLowerCase()), renamed: (text: string) => text.replace(new RegExp(brand, "gi"), WALLET_NAME[wallet]) };
+}
+
+/**
+ * The setup a wallet needs of its own when the default one is listed in the app under another name: the same
+ * lines with no recording, since a recording picks the default's name, and with this wallet's name where the
+ * default's was. Repairing records it. Undefined when the default setup's recording fits this wallet too.
+ */
+export function setupForWallet(setup: Part | undefined, wallet: WalletId, listedAs: WalletProfileId): Part | undefined {
+  if (!setup || wallet === DEFAULT_WALLET || wallet === listedAs) return undefined;
+  const { renamed } = brandIn(listedAs, wallet);
+  return { ...setup, steps: setup.steps.map((line): Action => ({ type: "action", by: "llm", do: renamed(line.do) })) };
+}
+
+/**
+ * A test's lines for its copy with a wallet the app lists under another name than the default one's. A line that
+ * names the default's, in its sentence or in its code ("Pick MetaMask" in the list of wallets), says this
+ * wallet's instead and loses the code, which was written for that name: repairing writes it again. Every
+ * other line is kept as it is.
+ */
+export function linesForWallet(lines: Action[], wallet: WalletId, listedAs: WalletProfileId): Action[];
+export function linesForWallet(lines: (Action | Check)[], wallet: WalletId, listedAs: WalletProfileId): (Action | Check)[];
+export function linesForWallet(lines: (Action | Check)[], wallet: WalletId, listedAs: WalletProfileId): (Action | Check)[] {
+  if (wallet === DEFAULT_WALLET || wallet === listedAs) return lines;
+  const { names, renamed } = brandIn(listedAs, wallet);
+  return lines.map((line) => {
+    if (!names(JSON.stringify(line))) return line;
+    return line.type === "action" ? { type: "action", by: "llm", do: renamed(line.do) } : { type: "check", by: "llm", claim: renamed(line.claim) };
+  });
+}
 
 /**
  * How a line went. For an action: pass when it was done, fail when the app wouldn't let it be
@@ -311,6 +390,8 @@ export const OUTCOME_LABEL: Record<Outcome, string> = { passed: "Passed", failed
 
 export const TestResult = z.object({
   testId: z.string(),
+  /** The wallet it ran with, and that build's version when it is a real extension. */
+  wallet: z.object({ id: WalletId, version: z.string().optional() }).optional(),
   outcome: Outcome,
   /** Why it isn't Passed, in a sentence. */
   reason: z.string().optional(),

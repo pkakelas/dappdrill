@@ -102,6 +102,11 @@ export interface WalletController {
   switchChain(chainId: number): Promise<void>;
   /** Called for every request as it arrives. */
   onRequest(cb: (req: WalletRequest) => void): () => void;
+  /**
+   * Resolves once the wallet is done with what it does on its own after answering the page: a wallet that puts
+   * a site on its network only once it is connected. None for a wallet that does nothing after answering.
+   */
+  settled?(): Promise<void>;
 }
 
 // ---------------------------------------------------------------- session

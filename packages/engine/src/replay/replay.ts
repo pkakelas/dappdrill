@@ -7,7 +7,7 @@
 import { applyParams, describeStep, newId, type ReplayScript, type SigningReview, type Step, type StepResult, type WalletRequest, urlOnApp } from "@dappdrill/core";
 import type { Inbox, SigningReviewer } from "../types.js";
 import type { EngineSession } from "../browser/session.js";
-import type { PendingSignRequest } from "../wallet/controller.js";
+import type { PendingSignRequest } from "../wallet/session-wallet.js";
 import { fillField } from "./fill.js";
 import { describeLocator, resolveLocator } from "./locators.js";
 import { checkExpectation, decodeBuiltin, describeAsked } from "./expectation.js";
@@ -213,6 +213,8 @@ async function runStep(ctx: StepContext, env: RunEnv): Promise<string | undefine
       await page.waitForTimeout(300);
       const busy = await waitQuiet(page, QUIET_MS, () => session.wallet.peekSigns().length > 0);
       if (busy) (env.opts.log ?? (() => {}))(`waited for “${busy}” to finish`);
+      // What the click asked the wallet may keep it busy a moment after the page has its answer.
+      if (session.wallet.settled) await Promise.race([session.wallet.settled(), page.waitForTimeout(QUIET_MS)]);
       return;
     }
     case "fill": {

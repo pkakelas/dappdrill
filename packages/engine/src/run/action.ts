@@ -12,7 +12,7 @@ import { browserTools, inboxTool, Recorder, settle, walletLine } from "../agent/
 import { debug } from "./session.js";
 import { replayScript } from "../replay/replay.js";
 import type { AgentTool, Llm } from "../types.js";
-import { unpaid } from "../wallet/errors.js";
+import { underpriced, unpaid } from "../wallet/errors.js";
 import { lines, NOT_AS_RECORDED, NOT_CODE, NOTHING_TO_DO, reviewRequest, type Running, type Went } from "./running.js";
 import { SAID } from "../agent/said.js";
 import { LlmError } from "../agent/llm-common.js";
@@ -41,7 +41,12 @@ async function act(run: Running, index: number): Promise<Went> {
   // What our wallet couldn't pay for says nothing about the recording, and doing it another way can't change it.
   const unfunded = unpaidSince(wallet, asked);
   if (unfunded) return { status: "unsure", by: "code", note: unfunded };
-  if (!run.byModel) return { status: "unsure", by: "code", repair: true, note: replayed ? `${NOT_AS_RECORDED}: ${replayed.error ?? "the recording stopped."}` : NOT_CODE };
+  if (!run.byModel) {
+    // A fee the chain refused says nothing about the recording either: a run has nothing in it to repair.
+    const refused = wallet.requests().slice(asked).map(underpriced).find(Boolean);
+    if (refused) return { status: "unsure", by: "code", note: refused };
+    return { status: "unsure", by: "code", repair: true, note: replayed ? `${NOT_AS_RECORDED}: ${replayed.error ?? "the recording stopped."}` : NOT_CODE };
+  }
   const { went, steps } = await byModel(run, index, replayed?.error);
   // Nothing done because it was already so is a recording too: a wait, so the line is code from now on.
   const nothing: BrowserAction[] = run.recordNothing ? [NOTHING_TO_DO] : [];

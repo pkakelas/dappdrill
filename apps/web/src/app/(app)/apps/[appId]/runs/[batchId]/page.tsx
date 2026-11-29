@@ -1,4 +1,5 @@
-import { appTests, db, listBatches, testRuns, tests } from "@dappdrill/db";
+import { DEFAULT_WALLET, WALLET_NAME } from "@dappdrill/core";
+import { appTests, db, listBatches, rowWallet, testRuns, tests } from "@dappdrill/db";
 import { and, eq } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
 import type { Metadata } from "next";
@@ -9,6 +10,7 @@ import { AutoRefresh } from "@/components/auto-refresh";
 import { BatchStatus } from "@/components/tests/batch-status";
 import { STATE_LABEL, STATE_TEXT, StateMark, shortReason } from "@/components/tests/status";
 import { cx } from "@/components/ui";
+import { WalletIcon } from "@/components/web3-icons";
 import { dateTime, hostFromUrl, minutesBetween, timeAgo, TRIGGER_LABEL } from "@/lib/format";
 import { requireApp } from "@/lib/session";
 
@@ -74,14 +76,24 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
       <ul className="divide-y rounded-xl border bg-card shadow-xs">
         {results.map(({ run, test }) => {
           const reason = run.result?.reason;
+          // The wallet the run had, or the test's own before the run said.
+          const wallet = run.result?.wallet?.id ?? rowWallet(test);
           return (
             <li key={run.id} className="p-1.5">
               <div className="relative flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-foreground/[0.04]">
                 <StateMark state={run.status} size="lg" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <Link href={`/apps/${appId}/tests/${test.id}?run=${run.id}`} className="truncate font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:underline">
-                    {test.name}
-                  </Link>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Link href={`/apps/${appId}/tests/${test.id}?run=${run.id}`} className="truncate font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:underline">
+                      {test.name}
+                    </Link>
+                    {wallet !== DEFAULT_WALLET && (
+                      <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        <WalletIcon wallet={wallet} className="size-3.5" />
+                        {WALLET_NAME[wallet]}
+                      </span>
+                    )}
+                  </span>
                   {reason && (run.status === "failed" || run.status === "unverified") && (
                     <span className={cx("truncate text-xs", run.status === "failed" ? "text-bad" : "text-muted-foreground")}>
                       {run.result?.repairable && "Needs repair · "}

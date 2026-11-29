@@ -114,8 +114,24 @@ export const ReplayScript = z.object({
 });
 export type ReplayScript = z.infer<typeof ReplayScript>;
 
-export const WalletProfileId = z.enum(["metamask", "rabby", "coinbase"]);
+/** A wallet brand: what the DappDrill wallet is listed as in an app, and the id of that brand's real extension. */
+export const WalletProfileId = z.enum(["metamask", "rabby", "coinbase", "trust"]);
 export type WalletProfileId = z.infer<typeof WalletProfileId>;
+
+/** The wallet a test runs with: our own, or a brand's real extension. docs/plans/wallets.md. */
+export const WalletId = z.enum(["builtin", ...WalletProfileId.options]);
+export type WalletId = z.infer<typeof WalletId>;
+
+/** What tests are made with, and what a test runs with when it names no wallet. */
+export const DEFAULT_WALLET: WalletId = "builtin";
+
+export const WALLET_NAME: Record<WalletId, string> = {
+  builtin: "DappDrill wallet",
+  metamask: "MetaMask",
+  rabby: "Rabby",
+  coinbase: "Coinbase Wallet",
+  trust: "Trust Wallet",
+};
 
 /**
  * Whether a call is the function an expectation names. Recorded expectations

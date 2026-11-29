@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { concat, encodeAbiParameters, hashDomain, keccak256, recoverAddress, recoverTypedDataAddress, toHex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { errorLine } from "../../src/wallet/controller.js";
+import { errorLine } from "../../src/wallet/session-wallet.js";
 import { signTypedData, typedDataChainId } from "../../src/wallet/signer.js";
 
 const account = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");

@@ -3,12 +3,14 @@
  * whose recording no longer fits the page, and what it did is recorded; a check still left as a sentence
  * is written as code from the page a model answered it on. Then the test is run with no model, and it
  * is handed back once two runs in a row went the way the model's run did. The setup and the reset come
- * first: every test starts from them.
+ * first: every test starts from them. Tests of several wallets are repaired a wallet at a time (by-wallet.ts),
+ * each with its own setup and reset, and what a repair did with a wallet is kept under it.
  *
  * A test that fails on a check while every line of it works as code is a failure of the app or of the
  * check, not something to repair: it is left as it is, with that said.
  */
-import { isCode, setupWithRecordings, withRecordings, type Action, type CodeAssert, type DrillEventSink, type Suite, type Test, type TestResult } from "@dappdrill/core";
+import { DEFAULT_WALLET, isCode, nowIso, setupWithRecordings, suiteFor, WALLET_NAME, withRecordings, withStart, type Action, type CodeAssert, type DrillEventSink, type Start, type Suite, type Test, type TestResult, type WalletId } from "@dappdrill/core";
+import { byWallet } from "../run/by-wallet.js";
 import { isNothingToDo } from "../run/running.js";
 import { openSuite, type OpenSuite, type RunSuiteInput } from "../run/suite.js";
 import { spending } from "./each.js";
@@ -30,6 +32,8 @@ export interface Repaired {
   /** The setup and the reset as they stand now, when repairing changed them. */
   setup?: Suite["setup"];
   reset?: Suite["reset"];
+  /** The same for the tests of another wallet than the default one, by wallet. What a repair did with a wallet is kept under it. */
+  wallets?: Suite["wallets"];
   tests: {
     testId: string;
     /** The test to keep in place of the old one: proven twice with no model. */
@@ -56,27 +60,81 @@ const allCode = (part: Part | undefined) => !part || part.steps.every(isCode);
 
 export async function repairSuite(input: RepairInput, sink: DrillEventSink = () => {}, progress: RepairProgress = {}): Promise<Repaired> {
   const t0 = Date.now();
-  const { suite } = input;
   const say = progress.say ?? (() => {});
   const spent = spending(input.maxUsd);
-  const asked = suite.tests.filter((t) => (input.testIds ? input.testIds.includes(t.id) : ![...t.steps, ...t.cleanup].every(isCode)));
+  const asked = new Set(input.suite.tests.filter((t) => (input.testIds ? input.testIds.includes(t.id) : ![...t.steps, ...t.cleanup].every(isCode))).map((t) => t.id));
   const out: Repaired = { tests: [], costUsd: 0, durationMs: 0 };
-  const done = (): Repaired => ({ ...out, costUsd: spent.spent(), durationMs: Date.now() - t0 });
-  const tell = async (told: Repaired["tests"][number]) => {
-    out.tests.push(told);
+  /** The suite as repaired so far. A wallet with no setup of its own starts from the default's, which is repaired first. */
+  let suite = input.suite;
+  const tell: Tell = async (told) => {
     await progress.onTest?.(told);
+    return told;
   };
-  /** The tests not reached yet all end the same way. */
+  try {
+    out.tests = await byWallet(input.suite, async (turn) => {
+      const tests = suiteFor(suite, turn.wallet).tests.filter((t) => asked.has(t.id));
+      if (turn.cannot) {
+        const told: Repaired["tests"] = [];
+        for (const test of tests) told.push(await tell({ testId: test.id, why: turn.cannot }));
+        return told;
+      }
+      const done = await repairTurn({ ...input, suite }, turn.wallet, tests, { sink, progress, say, spent, tell });
+      if (done.start) {
+        suite = withStart(suite, turn.wallet, done.start);
+        // What was recorded with another wallet is kept under it: the default's setup is never written by it.
+        if (turn.wallet === DEFAULT_WALLET) Object.assign(out, done.start);
+        else out.wallets = { ...out.wallets, [turn.wallet]: done.start };
+      }
+      return done.tests;
+    });
+    return { ...out, costUsd: spent.spent(), durationMs: Date.now() - t0 };
+  } finally {
+    // What was spent reaches the caller even when the repair was stopped and nothing is returned.
+    await Promise.resolve(sink({ type: "cost", usd: spent.spent() })).catch(() => {});
+  }
+}
+
+type Tell = (told: Repaired["tests"][number]) => Promise<Repaired["tests"][number]>;
+
+interface TurnContext {
+  sink: DrillEventSink;
+  progress: RepairProgress;
+  say(text: string): void;
+  spent: ReturnType<typeof spending>;
+  tell: Tell;
+}
+
+/**
+ * One wallet: its setup and reset with a model for what has no code, in a browser that has the wallet, then
+ * its tests that were asked for. Hands back what changed of its start and what came of each test.
+ */
+async function repairTurn(input: RepairInput, wallet: WalletId, asked: Test[], ctx: TurnContext): Promise<{ start?: Start; tests: Repaired["tests"] }> {
+  const { say, spent } = ctx;
+  const suite = suiteFor(input.suite, wallet);
+  const withWallet = wallet === DEFAULT_WALLET ? "" : ` with ${WALLET_NAME[wallet]}`;
+  const told: Repaired["tests"] = [];
+  const start: Start = {};
+  const changed = () => (start.setup || start.reset ? start : undefined);
+  /** The tests not reached yet all end the same way. With no test to tell, the reason is said, so it isn't lost. */
   const none = async (why: string) => {
-    for (const test of asked.slice(out.tests.length)) await tell({ testId: test.id, why });
-    return done();
+    const rest = asked.slice(told.length);
+    if (!rest.length) {
+      say(why);
+      await ctx.sink({ type: "log", level: "warn", message: why, at: nowIso() });
+    }
+    for (const test of rest) told.push(await ctx.tell({ testId: test.id, why }));
+    return { start: changed(), tests: told };
   };
+  const over = spent.over();
+  if (over) return none(over);
 
   // The setup and the reset first, with a model for what has no code. They are done whichever tests were
   // asked for (an empty list means the two alone): a recording that stopped fitting the page looks like code too.
   const again = { setup: partAgain(suite.setup), reset: partAgain(suite.reset) };
-  if (!allCode(again.setup)) say("Doing the setup, and recording it");
-  let open = await openSuite({ ...input, suite: { ...suite, ...again } }, sink, { byModel: true });
+  // As in a run, the first new account is paid what the first test starts with: the app's own list may be more than the key holds.
+  const fund = (asked[0] ?? suite.tests[0])?.fund;
+  if (!allCode(again.setup)) say(`Doing the setup${withWallet}, and recording it`);
+  let open = await openSuite({ ...input, suite: { ...suite, ...again } }, ctx.sink, { byModel: true, wallet, fund });
   let settle = spent.follow(open.env.costUsd);
   try {
     if (open.stuck) return await none(open.stuck);
@@ -85,41 +143,39 @@ export async function repairSuite(input: RepairInput, sink: DrillEventSink = () 
     let reset = suite.reset;
     if (again.setup && open.setup) setup = setupWithRecordings(again.setup, open.setup);
     if (again.reset && kept) {
-      say("Doing the reset");
-      const start = await open.fresh();
-      if (start.why) return await none(start.why);
-      reset = setupWithRecordings(again.reset, start.reset ?? []);
+      say(`Doing the reset${withWallet}`);
+      const fresh = await open.fresh();
+      if (fresh.why) return await none(fresh.why);
+      reset = setupWithRecordings(again.reset, fresh.reset ?? []);
     }
     if (!same(setup, suite.setup) || !same(reset, suite.reset)) {
       // What was recorded has to hold with no model, and the tests are run from it.
       say("Checking that what was recorded works with no model");
       await open.close();
       settle();
-      open = await openSuite({ ...input, suite: { ...suite, setup, reset } }, sink, {});
+      open = await openSuite({ ...input, suite: { ...suite, setup, reset } }, ctx.sink, { wallet, fund });
       settle = spent.follow(open.env.costUsd);
-      const start = !open.stuck && kept && reset ? await open.fresh() : undefined;
-      const why = open.stuck ?? start?.why;
+      const fresh = !open.stuck && kept && reset ? await open.fresh() : undefined;
+      const why = open.stuck ?? fresh?.why;
       if (why) return await none(`What a model did was recorded, and it didn't work with no model. ${why}`);
-      if (!same(setup, suite.setup)) out.setup = setup;
-      if (!same(reset, suite.reset)) out.reset = reset;
+      if (!same(setup, suite.setup)) start.setup = setup;
+      if (!same(reset, suite.reset)) start.reset = reset;
     }
 
     for (const test of asked) {
       input.signal?.throwIfAborted();
       const over = spent.over();
       if (over) return await none(over);
-      progress.onStart?.(test.id);
+      ctx.progress.onStart?.(test.id);
       say(`Repairing “${test.name}”`);
       const repaired = await repairTest(open, test, { ...input, say, overBudget: spent.over });
       say("test" in repaired ? `“${test.name}” went the same way twice with no model` : `“${test.name}” wasn't repaired: ${repaired.why}`);
-      await tell({ testId: test.id, ...repaired });
+      told.push(await ctx.tell({ testId: test.id, ...repaired }));
     }
-    return done();
+    return { start: changed(), tests: told };
   } finally {
     settle();
     await open.close();
-    // What was spent reaches the caller even when the repair was stopped and nothing is returned.
-    await Promise.resolve(sink({ type: "cost", usd: spent.spent() })).catch(() => {});
   }
 }
 

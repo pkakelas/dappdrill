@@ -1,8 +1,8 @@
 /**
  * A record of what passed between the app and the wallet in a session, kept when DAPPDRILL_WALLET_TRACE=1:
  * every request with its answer, and the events the wallet's provider gave the page. It is the same record
- * whichever wallet the session has, so a run with the real MetaMask extension can be laid next to one with
- * ours (dev/wallet-trace.ts).
+ * whichever wallet the session has, so a run with a real extension can be laid next to one with ours
+ * (dev/wallet-trace.ts).
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -20,6 +20,7 @@ export interface WalletEvent {
 }
 
 export interface WalletTrace {
+  /** The session's wallet id. Traces kept before there were ids say "injected" or "metamask-extension". */
   wallet: string;
   requests: WalletRequest[];
   events: WalletEvent[];

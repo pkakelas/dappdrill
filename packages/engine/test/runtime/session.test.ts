@@ -6,7 +6,7 @@ import { DrillTarget, WalletRequest, type DrillEvent } from "@dappdrill/core";
 import type { ChainController } from "../../src/types.js";
 import { startChains } from "../../src/chain/controller.js";
 import { createSession, type EngineSession } from "../../src/browser/session.js";
-import type { Wallet } from "../../src/wallet/controller.js";
+import type { Wallet } from "../../src/wallet/builtin/wallet.js";
 import { TOKEN_ABI } from "./contracts.js";
 import { ACCOUNTS, CHAIN_ID, startBareChain, startFixture, type Fixture } from "./fixture.js";
 

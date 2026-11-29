@@ -386,6 +386,8 @@ export function describeRequest(r: WalletRequest): string {
 export async function settle(session: DrillSession): Promise<void> {
   await session.page.waitForTimeout(SETTLE_MS);
   await waitQuiet(session.page, QUIET_MS, () => pendingSign(session) !== undefined);
+  // What the action asked the wallet may keep it busy a moment after the page has its answer.
+  if (session.wallet.settled) await Promise.race([session.wallet.settled(), session.page.waitForTimeout(QUIET_MS)]);
   await session.page.waitForLoadState("networkidle", { timeout: 2_500 }).catch(() => null);
 }
 

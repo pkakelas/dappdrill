@@ -31,6 +31,8 @@ since the last run. Self-serve, €100/month per app.
   amount, chain, account) is a row in a Variations table on the flow, with one result
   per row. Button: "Run with…". A plain "Duplicate flow" covers flows whose steps
   differ. No linked forks unless users ask for them.
+  For wallets this was built another way (2026-11): a test is tested with another wallet through a
+  copy of it, with its own steps and results, because a recording is of one wallet. See `plans/wallets.md`.
 - **Don't use "simulate"** for this concept: it already means transaction simulation
   in the signing review.
 - **Signing review never says "safe"**: verdicts are Dangerous / Check this / Looks
