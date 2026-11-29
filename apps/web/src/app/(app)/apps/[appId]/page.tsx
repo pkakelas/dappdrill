@@ -24,6 +24,7 @@ import { firstSetups, startUnwritten } from "@/lib/lines";
 import { can } from "@/lib/permissions";
 import { readBalance } from "@/lib/rpc";
 import { readSite } from "@/lib/site";
+import { goalGroups, sinceLook } from "@/lib/open-goals";
 import { requireApp, type App } from "@/lib/session";
 import { startChoices } from "@/lib/starts";
 
@@ -121,19 +122,11 @@ export default async function AppPage({ params, searchParams }: { params: Promis
   const [lastRepair] = repairs;
   const notRepaired = toRepair && lastRepair ? lastRepair.state.repair.tests.filter((t) => t.status === "not-repaired" && stands.get(t.testId) === "repair") : [];
   // What the tests generated since the app was last explored left without a test, until each is tried again or dismissed.
-  const since = recent.slice(0, recent.findIndex((m) => !m.goal) + 1 || recent.length);
-  const open = (making ? [making] : since).flatMap((m) =>
-    m.state.goals.flatMap((g, index) => (g.status === "not-kept" && !g.dismissed ? [{ goal: g.goal, ask: g.tried?.ask, why: g.whyNot, ref: { makeId: m.id, index }, href: `/apps/${appId}/goals/${m.id}/${index + 1}` }] : [])),
-  );
+  const since = sinceLook(recent);
   // A test added by hand whose generating broke before anything came of it, until it is tried again or dismissed.
   const lost = since.filter((m) => m.goal && m.status === "failed" && !m.state.dismissed);
   // A question comes first. Goals that wait on one question, or stopped for one reason, are one item.
-  const grouped = new Map<string, typeof open>();
-  for (const g of open) {
-    const key = g.ask ? `ask:${g.ask}` : g.why ? `why:${g.why}` : `${g.ref.makeId}:${g.ref.index}`;
-    grouped.set(key, [...(grouped.get(key) ?? []), g]);
-  }
-  const goalNeeds = [...grouped].map(([key, goals]) => ({ key, goals, ask: goals[0]!.ask, why: goals.every((g) => g.why === goals[0]!.why) ? goals[0]!.why : undefined })).sort((a, b) => Number(Boolean(b.ask)) - Number(Boolean(a.ask)));
+  const goalNeeds = goalGroups(appId, making ? [making] : since);
   const needs = Number(Boolean(stuck)) + Number(Boolean(stopped)) + Number(toRepair) + lost.length + goalNeeds.length;
 
   // Generating didn't get going, so the way on is to generate again: said beside what stopped it, in the words the header uses.

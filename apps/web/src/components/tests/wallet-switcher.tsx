@@ -1,7 +1,7 @@
 "use client";
 
 import { WALLET_NAME, type WalletId, type WalletProfileId } from "@dappdrill/core";
-import { Plus, Wrench } from "lucide-react";
+import { MessageCircleQuestion, Plus, Wrench } from "lucide-react";
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { openWithWalletAction } from "@/actions/tests";
@@ -42,9 +42,9 @@ export function WalletSwitcher({ appId, testId, tests, left }: { appId: string; 
             >
               <WalletIcon wallet={t.wallet} className="size-4" />
               {WALLET_NAME[t.wallet]}
-              {t.word.mark === "repair" ? (
+              {t.word.mark === "repair" || t.word.mark === "answer" ? (
                 <span role="img" aria-label={t.word.label} title={t.word.label} className="inline-flex size-4 items-center justify-center rounded-[5px] bg-amber-500/10 text-amber-600">
-                  <Wrench className="size-2.5" aria-hidden="true" />
+                  {t.word.mark === "repair" ? <Wrench className="size-2.5" aria-hidden="true" /> : <MessageCircleQuestion className="size-2.5" aria-hidden="true" />}
                 </span>
               ) : (
                 <span title={t.word.label} className="flex">

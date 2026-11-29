@@ -1,52 +1,32 @@
 "use client";
 
-import { X } from "lucide-react";
+import type { GoalDetail } from "@dappdrill/core";
+import { Check, Ellipsis, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { dismissGoalAction, dismissMakeAction, makeTestAction, retryMakeAction, type GoalRef } from "@/actions/tests";
+import { cx } from "@/components/ui";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Textarea } from "@/components/ui/textarea";
+import type { OpenGoal } from "@/lib/open-goals";
 import { looksLikeKey } from "@/lib/secrets";
+import { Details } from "./details";
 import { Need } from "./needs-you";
 
 const KEY = "That looks like a private key. This text isn't encrypted, so take it out.";
 
-/** The goal with the owner's answer added to it, as the test maker reads it. */
-const withAnswer = (goal: string, answer: string) => `${goal.trim().replace(/[.\s]+$/, "")}. Good to know: ${answer.trim()}`;
-
-/** Something we couldn't write a test for: what a user does, the page that says what we tried, and where it is among the makes. */
-export interface OpenGoal {
-  goal: string;
-  href: string;
-  ref: GoalRef;
-}
-
 /**
  * What we couldn't write a test for, on the app's list of what needs its owner: our question when we have one,
- * else why there is no test. Several that wait on the same question, or stopped for the same reason, are one
- * item, so one answer does for all of them. Answering opens a field in place, and the tests are generated again
- * with the answer. Without an answer there is nothing new to try, so the only other choice is to dismiss it.
- * `locked` is while tests are being generated, when nothing here can be changed yet.
+ * else why there is no test. It is answered on its own page, beside what we tried, so here it only opens that
+ * page or is dismissed. Several that wait on the same question, or stopped for the same reason, are one item
+ * that lists each. `locked` is while tests are being generated, when nothing can be dismissed yet.
  */
 export function GoalNeed({ appId, goals, ask, why, locked }: { appId: string; goals: OpenGoal[]; ask?: string; why?: string; locked?: boolean }) {
-  const [open, setOpen] = useState(false);
-  const [answer, setAnswer] = useState("");
-  const [error, setError] = useState<string>();
   const [pending, start] = useTransition();
-  const hasKey = looksLikeKey(answer);
-  const ready = answer.trim().length > 0 && !hasKey;
   const [one] = goals;
   const many = goals.length > 1;
-
-  const retry = () =>
-    start(async () => {
-      for (const g of goals) {
-        const r = await makeTestAction(appId, withAnswer(g.goal, answer), g.ref);
-        if (r.error) return setError(r.error);
-      }
-      setOpen(false);
-    });
   const dismiss = () =>
     start(async () => {
       for (const g of goals) await dismissGoalAction(appId, g.ref);
@@ -54,14 +34,27 @@ export function GoalNeed({ appId, goals, ask, why, locked }: { appId: string; go
 
   return (
     <Need
-      title={!many ? one!.goal : ask ? `${goals.length} tests wait on one answer` : `${goals.length} tests we couldn't write, for one reason`}
+      title={
+        many ? (
+          ask ? (
+            `${goals.length} tests wait on one answer`
+          ) : (
+            `${goals.length} tests we couldn't write, for one reason`
+          )
+        ) : (
+          <Link href={one!.href} className="hover:underline hover:underline-offset-4">
+            {one!.goal}
+          </Link>
+        )
+      }
       actions={
-        !locked &&
-        !open && (
-          <>
-            <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => setOpen(true)}>
-              Answer
+        <>
+          {!many && (
+            <Button asChild variant="outline" size="sm">
+              <Link href={one!.href}>Open</Link>
             </Button>
+          )}
+          {!locked && (
             <Button
               type="button"
               variant="ghost"
@@ -74,80 +67,22 @@ export function GoalNeed({ appId, goals, ask, why, locked }: { appId: string; go
             >
               <X aria-hidden="true" />
             </Button>
-          </>
-        )
-      }
-      below={
-        open && (
-          <form
-            className="flex max-w-3xl flex-col gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (ready) retry();
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) retry();
-              if (e.key === "Escape") setOpen(false);
-            }}
-          >
-            {!ask && (
-              <p className="text-sm text-pretty">
-                Anything we should know? <span className="text-muted-foreground">A step first, the amount to use, how long it takes to show.</span>
-              </p>
-            )}
-            <Textarea
-              aria-label={ask ? "Your answer" : "Anything we should know"}
-              autoFocus
-              rows={2}
-              maxLength={300}
-              disabled={pending}
-              value={answer}
-              onChange={(e) => setAnswer(e.target.value)}
-              placeholder={ask ? "Your answer, in a sentence" : "e.g. Withdrawals take a minute to show. Use 1 USDC."}
-              className="resize-none bg-background"
-            />
-            {(hasKey || error) && (
-              <p role="alert" className="text-sm text-bad">
-                {hasKey ? KEY : error}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <Button type="submit" size="sm" disabled={pending || !ready}>
-                {pending ? "Starting…" : many ? `Generate the ${goals.length} tests again` : "Generate the test again"}
-              </Button>
-              <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={() => setOpen(false)}>
-                Cancel
-              </Button>
-              <span className="text-xs text-muted-foreground">Takes a few minutes{many ? " each" : ""}.</span>
-            </div>
-          </form>
-        )
+          )}
+        </>
       }
     >
       {ask && <p className="text-foreground">{ask}</p>}
       {why && <p className={ask ? "line-clamp-2" : "line-clamp-3"}>{why}</p>}
-      {many ? (
-        <details className="group/all">
-          <summary className="w-fit cursor-pointer list-none underline underline-offset-4 outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-            <span className="group-open/all:hidden">Show the {goals.length} tests</span>
-            <span className="hidden group-open/all:inline">Hide them</span>
-          </summary>
-          <ul className="mt-2 flex flex-col gap-1.5 border-l-2 pl-3.5">
-            {goals.map((g) => (
-              <li key={`${g.ref.makeId}:${g.ref.index}`}>
-                <Link href={g.href} className="text-pretty text-foreground hover:underline hover:underline-offset-4">
-                  {g.goal}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </details>
-      ) : (
-        <p>
-          <Link href={one!.href} className="underline underline-offset-4 hover:text-foreground">
-            See what we tried
-          </Link>
-        </p>
+      {many && (
+        <ul className="mt-1 flex flex-col gap-1.5 border-l-2 pl-3.5">
+          {goals.map((g) => (
+            <li key={`${g.ref.makeId}:${g.ref.index}`}>
+              <Link href={g.href} className="text-pretty text-foreground hover:underline hover:underline-offset-4">
+                {g.goal}
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
     </Need>
   );
@@ -198,53 +133,146 @@ export function LostNeed({ makeId, name, why }: { makeId: string; name: string; 
   );
 }
 
+type Verdict = "works" | "bug";
+
+/** The two answers most goals that found something odd in the app get, and how the maker reads each. */
+const VERDICT: Record<Verdict, { label: string; detail: string }> = {
+  works: { label: "That's how the app works", detail: "No. That is how the app works, so the test should expect what the app does." },
+  bug: { label: "That's a bug in the app", detail: "Yes. It is a bug in the app: keep a test that fails until it is fixed." },
+};
+
 /**
- * The answer to what a goal without a test left us asking, on the goal's own page, and the test generated again
- * with it. Or the goal let go. `waits` is when tests are being generated for the app already: this one starts
- * when they're done.
+ * The answer to a goal without a test, on its own page, and the test generated again with it. When something
+ * looked wrong in the app, whether it is a bug is a click. Whatever is said goes to the maker as details of the
+ * goal, beside what was said about it before. `next` is where the owner goes after: the next thing that needs
+ * them, else the app's page. `waits` is when tests are being generated for the app already.
  */
-export function RetryGoal({ appId, goal, retries, placeholder, waits }: { appId: string; goal: string; retries: GoalRef; placeholder: string; waits?: boolean }) {
+export function AnswerGoal({ appId, goal, retries, ask, suspected, next, waits }: { appId: string; goal: string; retries: GoalRef; ask?: string; suspected?: boolean; next: string; waits?: boolean }) {
+  const [verdict, setVerdict] = useState<Verdict>();
   const [answer, setAnswer] = useState("");
+  const [details, setDetails] = useState<GoalDetail[]>([]);
   const [error, setError] = useState<string>();
   const [pending, start] = useTransition();
   const router = useRouter();
-  const hasKey = looksLikeKey(answer);
-  const ready = answer.trim().length > 0 && !hasKey;
+  const field = useRef<HTMLTextAreaElement>(null);
+  const hasKey = looksLikeKey(answer) || details.some((d) => looksLikeKey(d.answer));
+  const typed = answer.trim();
+  const said: GoalDetail[] = [
+    ...(verdict ? [{ topic: "Is it a bug in the app?", answer: VERDICT[verdict].detail }] : []),
+    ...(typed ? [ask ? { topic: "Our question", answer: `We asked: ${ask.slice(0, 200)} The answer: ${typed}` } : { topic: "Good to know", answer: typed }] : []),
+    ...details.filter((d) => d.answer.trim()).map((d) => ({ topic: d.topic, answer: d.answer.trim() })),
+  ];
+  const ready = said.length > 0 && !hasKey;
 
-  const act = (run: () => Promise<{ error?: string } | void>) =>
+  const submit = () => {
+    if (!ready || pending) return;
     start(async () => {
-      const r = await run();
-      if (r?.error) return setError(r.error);
-      router.push(`/apps/${appId}`);
+      const r = await makeTestAction(appId, goal, retries, undefined, undefined, said);
+      if (r.error) return setError(r.error);
+      router.push(next);
     });
-  const retry = () => act(() => makeTestAction(appId, withAnswer(goal, answer), retries));
+  };
 
   return (
     <form
-      className="flex flex-col gap-3"
+      className="flex max-w-2xl flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (ready) retry();
+        submit();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && ready) retry();
+        if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit();
       }}
     >
-      <Textarea aria-label="Your answer" rows={3} maxLength={300} disabled={pending} value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder={placeholder} className="min-h-20 resize-none bg-background px-3.5 py-3" />
+      {suspected && (
+        <div role="group" aria-label="Is it a bug in the app?" className="flex flex-wrap gap-2">
+          {(["works", "bug"] as const).map((v) => (
+            <Choice key={v} pressed={verdict === v} disabled={pending} onClick={() => setVerdict(verdict === v ? undefined : v)}>
+              {VERDICT[v].label}
+            </Choice>
+          ))}
+          <Choice
+            pressed={false}
+            disabled={pending}
+            onClick={() => {
+              setVerdict(undefined);
+              field.current?.focus();
+            }}
+          >
+            Something else
+          </Choice>
+        </div>
+      )}
+      <Textarea
+        ref={field}
+        aria-label={ask ? "Your answer" : "Anything we should know"}
+        rows={3}
+        maxLength={300}
+        disabled={pending}
+        value={answer}
+        onChange={(e) => setAnswer(e.target.value)}
+        placeholder={verdict ? "Anything else, in your own words (optional)" : suspected ? "Or say it in your own words" : ask ? "Your answer, in a sentence" : "e.g. Withdrawals take a minute to show. Use 1 USDC."}
+        className="min-h-20 resize-none bg-background px-3.5 py-3"
+      />
+      <Details compact details={details} onChange={setDetails} disabled={pending} />
       {(hasKey || error) && (
         <p role="alert" className="text-sm text-bad">
           {hasKey ? KEY : error}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
         <Button type="submit" disabled={pending || !ready}>
           {pending ? "Starting…" : "Generate the test again"}
         </Button>
-        <Button type="button" variant="ghost" disabled={pending} onClick={() => act(() => dismissGoalAction(appId, retries))}>
-          Dismiss
-        </Button>
+        <span className="text-xs text-pretty text-muted-foreground">{waits ? "It starts once the tests being generated now are done. " : ""}Takes a few minutes.</span>
       </div>
-      <p className="text-xs text-pretty text-muted-foreground">{waits ? "Tests are being generated for this app now, so this one starts when they're done. " : ""}Takes a few minutes. You can watch it on the app&apos;s page.</p>
     </form>
+  );
+}
+
+/** One of the quick answers: pressed, it is the answer. */
+function Choice({ pressed, disabled, onClick, children }: { pressed: boolean; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+      className={cx(
+        "flex h-9 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
+        pressed ? "border-foreground bg-foreground text-background" : "bg-background hover:border-foreground/30",
+      )}
+    >
+      {pressed && <Check className="size-3.5" aria-hidden="true" />}
+      {children}
+    </button>
+  );
+}
+
+/** The ⋯ beside a goal without a test: dismiss it, and go on to `next`. */
+export function GoalMenu({ appId, goal, next }: { appId: string; goal: GoalRef; next: string }) {
+  const [pending, start] = useTransition();
+  const router = useRouter();
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="icon" aria-label="More" disabled={pending}>
+          <Ellipsis aria-hidden="true" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-44">
+        <DropdownMenuItem
+          onSelect={() =>
+            start(async () => {
+              await dismissGoalAction(appId, goal);
+              router.push(next);
+            })
+          }
+        >
+          <X aria-hidden="true" />
+          Dismiss
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

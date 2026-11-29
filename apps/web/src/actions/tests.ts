@@ -145,6 +145,12 @@ function startsWith(app: typeof apps.$inferSelect, rows: FundRow[] | null | unde
  * starts with what that one did. `starts` is what the test's new account starts with, when the user said, and
  * `group` the heading the test is listed under.
  */
+/** What the owner says now, with what they said the time before about the topics they didn't say again. */
+const withEarlier = (now: GoalDetail[], before: GoalDetail[] = []) => {
+  const all = [...before.filter((b) => !now.some((d) => d.topic === b.topic)), ...now].slice(-10);
+  return all.length ? all : undefined;
+};
+
 export async function makeTestAction(appId: string, goal: string, retries?: GoalRef, starts?: FundRow[] | null, group?: string, details?: GoalDetail[]): Promise<{ error?: string }> {
   const { user, app } = await requireApp(appId);
   const parsed = Goal.safeParse(goal);
@@ -164,7 +170,7 @@ export async function makeTestAction(appId: string, goal: string, retries?: Goal
           .from(makes)
           .where(and(eq(makes.id, retries.makeId), eq(makes.appId, appId)))
       : [];
-  if (!(await startMake(appId, user.id, parsed.data, own.fund ?? tried?.state.fund, under.data || tried?.state.group, said.data.length ? said.data : tried?.state.details))) return { error: BUSY };
+  if (!(await startMake(appId, user.id, parsed.data, own.fund ?? tried?.state.fund, under.data || tried?.state.group, withEarlier(said.data, tried?.state.details)))) return { error: BUSY };
   if (retries) await dismissGoal(appId, retries);
   refresh(appId);
   return {};
