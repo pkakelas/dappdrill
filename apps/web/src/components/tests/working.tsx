@@ -1,4 +1,4 @@
-import type { MakeGoal } from "@dappdrill/core";
+import { WALLET_NAME, type MakeGoal, type WalletId } from "@dappdrill/core";
 import type { makes, RepairState } from "@dappdrill/db";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -217,26 +217,46 @@ const REPAIR_WORD: Record<RepairLine["status"], ReactNode> = {
   repaired: <span className="text-good">Repaired</span>,
   "not-repaired": <span className="text-warn">Not repaired</span>,
 };
+/** The same for tests that were never run with their wallet: nothing of theirs was broken. */
+const FIRST_WORD: typeof REPAIR_WORD = {
+  waiting: undefined,
+  repairing: <span className="text-live">Recording</span>,
+  repaired: <span className="text-good">Ready</span>,
+  "not-repaired": <span className="text-warn">Not ready</span>,
+};
 
-/** Tests being repaired, as it happens: the same shape as generating, with each test and what came of it. */
-export function RepairWork({ appId, appUrl, repair: row }: { appId: string; appUrl: string; repair: RepairRow }) {
+/**
+ * Tests being repaired, as it happens: the same shape as generating, with each test and what came of it.
+ * `first` is the wallets the app is set up with for the first time, when that is all the repair is for: nothing
+ * was broken, so it is told as a first recording.
+ */
+export function RepairWork({ appId, appUrl, repair: row, first = [] }: { appId: string; appUrl: string; repair: RepairRow; first?: WalletId[] }) {
   const { state } = row;
   const { tests } = state.repair;
   const queued = row.status === "queued";
   const done = tests.filter((t) => t.status === "repaired" || t.status === "not-repaired").length;
   const current = tests.find((t) => t.status === "repairing");
+  const names = first.map((w) => WALLET_NAME[w]).join(" and ");
   // The setup and the reset come before any test, and nothing names them while they are done.
-  const headline = queued ? "Waiting for a browser" : current || done > 0 ? `${done} of ${plural(tests.length, "test")} repaired` : "Repairing the setup";
+  const underway = Boolean(current) || done > 0;
+  const headline = queued
+    ? "Waiting for a browser"
+    : names
+      ? underway ? `${done} of ${plural(tests.length, "test")} ready` : `Recording the setup with ${names}`
+      : underway ? `${done} of ${plural(tests.length, "test")} repaired` : "Repairing the setup";
+  const working = names ? `Setting up ${names}` : "Repairing tests";
   const log = state.log ?? [];
   const latest = log.at(-1)?.text ?? state.said;
 
   return (
-    <Working label="Repairing tests" appUrl={appUrl} row={row} frame={state.frame} doing={queued ? "Waiting for a browser…" : latest ? saidShort(latest) : `${headline}…`} status={queued ? "Queued" : "Repairing tests"} headline={headline}>
+    <Working label={working} appUrl={appUrl} row={row} frame={state.frame} doing={queued ? "Waiting for a browser…" : latest ? saidShort(latest) : `${headline}…`} status={queued ? "Queued" : working} headline={headline}>
       <p className="text-sm text-pretty text-muted-foreground">
         {/* With no test of its own to repair it records a setup: one that changed, or one a wallet has never had recorded. */}
-        {tests.length === 0
-          ? `${state.repair.afterBatch ? "A run stopped at the setup, so it is being recorded again." : "We do the setup in the browser and record it again."} The tests that waited on it are run once afterwards.`
-          : `${state.repair.afterBatch ? "The app changed under a run, so the steps that no longer fit are being recorded again." : "We do each step that can't run in the browser and record it again."} The repaired tests are run once afterwards.`}
+        {names
+          ? `This app hasn't been tested with ${names} before, so the setup is done once with ${first.length > 1 ? "each" : "it"} in the browser and recorded${tests.length > 0 ? ", and so is each step of a test that names the wallet" : ""}. The tests are run once afterwards.`
+          : tests.length === 0
+            ? `${state.repair.afterBatch ? "A run stopped at the setup, so it is being recorded again." : "We do the setup in the browser and record it again."} The tests that waited on it are run once afterwards.`
+            : `${state.repair.afterBatch ? "The app changed under a run, so the steps that no longer fit are being recorded again." : "We do each step that can't run in the browser and record it again."} The repaired tests are run once afterwards.`}
       </p>
       {current && (
         <Now label="Now">
@@ -246,7 +266,7 @@ export function RepairWork({ appId, appUrl, repair: row }: { appId: string; appU
         </Now>
       )}
       <Latest log={log} now={Date.now()} />
-      <Queue title="Tests" items={tests.filter((t) => t !== current).map((t) => ({ key: t.testId, text: t.name, word: REPAIR_WORD[t.status] }))} />
+      <Queue title="Tests" items={tests.filter((t) => t !== current).map((t) => ({ key: t.testId, text: t.name, word: (names ? FIRST_WORD : REPAIR_WORD)[t.status] }))} />
     </Working>
   );
 }

@@ -51,7 +51,9 @@ The setup for a wallet: when the first copy for wallet W is made and W is not th
 wallet is listed as, the app gets `suite.wallets[W].setup`: the default setup's lines with their
 recordings taken off and the brand's name written where the default's was ("it is listed as Rabby").
 The first run stops there as Couldn't verify, the repair that follows does the setup once with a model
-in a browser that has W, records it, and the copies are run again. When W is the brand the DappDrill
+in a browser that has W, records it, and the copies are run again. Nothing was broken, so while that
+repair works the page says what it is ("Recording the setup with Rabby", each test Ready or Not ready);
+a setup that had a recording and lost it is told as a repair. When W is the brand the DappDrill
 wallet is listed as, the default setup's recording fits the real extension too and nothing is added.
 A repair done with W never rewrites the default setup: what it changes is kept under W.
 
@@ -198,8 +200,9 @@ seen with the pinned builds, so a result that surprises can be told from a fault
   knows without asking: a test that refuses a second connection, or a network switch, has nothing to refuse
   and ends Couldn't verify. It sets a fee with no headroom, so on a chain whose base fee is moving the node
   can refuse the transaction ("max fee per gas less than block base fee", seen on Arbitrum Sepolia): the
-  line ends Couldn't verify with what the wallet said, and a run goes through only when the base fee holds
-  still. The window it asks about an app's transaction in shows the fee ("$0" there) with nothing to choose
+  line ends Couldn't verify with what the chain said, and a run goes through only when the base fee holds
+  still. Nothing in the recording is at fault, so the test isn't marked for repair and no repair follows the
+  run (`underpriced` in `wallet/errors.ts`, for any wallet whose own fee a chain refuses). The window it asks about an app's transaction in shows the fee ("$0" there) with nothing to choose
   or type, so the driver has no fee to raise, as a user has none. It asks for its password
   again before a signature in a carried session.
 - **Trust Wallet** shows itself on https pages and localhost only, and answers `eth_accounts` with nothing

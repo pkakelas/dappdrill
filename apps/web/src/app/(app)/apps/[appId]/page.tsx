@@ -20,7 +20,7 @@ import { TestList } from "@/components/tests/test-list";
 import { WalletTabs } from "@/components/tests/wallet-tabs";
 import { MakeWork, RepairWork, type RepairRow } from "@/components/tests/working";
 import { OUR_SIDE, plainError, plural, timeAgo } from "@/lib/format";
-import { startUnwritten } from "@/lib/lines";
+import { firstSetups, startUnwritten } from "@/lib/lines";
 import { can } from "@/lib/permissions";
 import { readBalance } from "@/lib/rpc";
 import { readSite } from "@/lib/site";
@@ -36,10 +36,13 @@ export async function generateMetadata({ params }: { params: Promise<{ appId: st
     .from(makes)
     .where(and(eq(makes.appId, appId), eq(makes.status, "running")))
     .limit(1);
-  return { title: working ? `${workingOn(working)} · ${app.name}` : app.name };
+  if (!working) return { title: app.name };
+  const first = working.state.repair ? firstSetups(app.suite, working.state.repair, await appTests(db(), appId)) : [];
+  return { title: `${workingOn(working, first)} · ${app.name}` };
 }
 
-function workingOn({ goal, state }: Pick<typeof makes.$inferSelect, "goal" | "state">): string {
+function workingOn({ goal, state }: Pick<typeof makes.$inferSelect, "goal" | "state">, first: WalletId[]): string {
+  if (first.length > 0) return `Setting up ${first.map((w) => WALLET_NAME[w]).join(" and ")}`;
   if (state.repair) return `Repairing, ${state.repair.tests.filter((t) => t.status === "repaired" || t.status === "not-repaired").length} of ${state.repair.tests.length} done`;
   if (goal) return "Generating a test";
   if (state.stage === "looking") return "Exploring";
@@ -160,7 +163,7 @@ export default async function AppPage({ params, searchParams }: { params: Promis
         />
 
         {whole && <MakeWork appUrl={app.url} make={whole} next={next} first={first} email={whole.requestedBy === user.id ? user.email : undefined} />}
-        {repairing && <RepairWork appId={appId} appUrl={app.url} repair={repairing} />}
+        {repairing && <RepairWork appId={appId} appUrl={app.url} repair={repairing} first={firstSetups(app.suite, repairing.state.repair, tests)} />}
 
         {needs > 0 && (
           <NeedsYou count={needs} note={making ? "You can answer once the tests are generated" : undefined}>
@@ -213,7 +216,7 @@ export default async function AppPage({ params, searchParams }: { params: Promis
 
             {toRepair && (
               <Need
-                title={broken > 0 ? `${plural(broken, "test")} can't run until ${broken === 1 ? "it is" : "they're"} repaired` : everyTest ? "No test can run until the setup is repaired" : `Tests with ${startNames} can't run until their setup is repaired`}
+                title={broken > 0 ? `${plural(broken, "test")} can't run until ${broken === 1 ? "it is" : "they're"} repaired` : everyTest ? "No test can run until the setup is recorded" : `Tests with ${startNames} can't run until their setup is recorded`}
                 actions={<RepairButton appId={appId} label="Repair" />}
                 below={
                   notRepaired.length > 0 && (
