@@ -1,13 +1,12 @@
 "use client";
 
-import type { WalletId } from "@dappdrill/core";
 import { Ellipsis, Globe, Sparkles, Wallet, X } from "lucide-react";
 import { useState, useTransition } from "react";
 import { makeTestsAction, runAgainstUrlAction } from "@/actions/tests";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { CopyAll } from "./copy-all";
+import { CopyAll, type Original } from "./copy-all";
 import { RunButton } from "./run-button";
 import { ANOTHER_WALLET } from "./wallet-picker";
 
@@ -58,10 +57,10 @@ function RunAgainst({ appId, appUrl, onClose }: { appId: string; appUrl: string;
 
 /**
  * What can be done with an app, as one button and a menu: Run all, and the rest behind "…". Before there are
- * tests the one button generates them. `making` is when tests are being generated already. `families` is the
- * wallets each test runs with, itself and its copies.
+ * tests the one button generates them. `making` is when tests are being generated already. `families` is each
+ * test as it was made, with the wallets it runs with.
  */
-export function AppActions({ appId, appUrl, tests, families, running, making, canMake }: { appId: string; appUrl: string; tests: number; families: WalletId[][]; running: boolean; making: boolean; canMake: boolean }) {
+export function AppActions({ appId, appUrl, tests, families, running, making, canMake }: { appId: string; appUrl: string; tests: number; families: Original[]; running: boolean; making: boolean; canMake: boolean }) {
   const [against, setAgainst] = useState(false);
   const [copying, setCopying] = useState(false);
   const [starting, start] = useTransition();
@@ -76,8 +75,7 @@ export function AppActions({ appId, appUrl, tests, families, running, making, ca
   if (against) return <RunAgainst appId={appId} appUrl={appUrl} onClose={() => setAgainst(false)} />;
   return (
     <div className="flex items-center gap-2">
-      {/* The list shows one wallet's tests and this runs every wallet's, so with more than one wallet it says how many. */}
-      <RunButton target={{ appId, all: true }} active={running} label={new Set(families.flat()).size > 1 ? `Run all ${tests}` : "Run all"} size="md" />
+      <RunButton target={{ appId, all: true }} active={running} label="Run all" size="md" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button type="button" variant="outline" size="icon" aria-label="More">

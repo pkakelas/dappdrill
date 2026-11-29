@@ -1,8 +1,8 @@
 "use server";
 
-import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
+import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletId, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
 import { accountOf, addCopies, addTest, appTests, db, makes, nameTests, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type RunStatus, type Trigger } from "@dappdrill/db";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -184,8 +184,10 @@ const withEarlier = (now: GoalDetail[], before: GoalDetail[] = []) => {
   return all.length ? all : undefined;
 };
 
-export async function makeTestAction(appId: string, goal: string, retries?: GoalRef, starts?: FundRow[] | null, group?: string, details?: GoalDetail[]): Promise<{ error?: string }> {
+export async function makeTestAction(appId: string, goal: string, retries?: GoalRef, starts?: FundRow[] | null, group?: string, details?: GoalDetail[], wallets?: string[]): Promise<{ error?: string }> {
   const { user, app } = await requireApp(appId);
+  const also = z.array(WalletProfileId).safeParse([...new Set(wallets ?? [])]);
+  if (!also.success) return { error: NO_BRAND };
   const parsed = Goal.safeParse(goal);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
   if (looksLikeKey(parsed.data)) return { error: "That looks like a private key. Take it out: this text isn't encrypted." };
@@ -203,7 +205,7 @@ export async function makeTestAction(appId: string, goal: string, retries?: Goal
           .from(makes)
           .where(and(eq(makes.id, retries.makeId), eq(makes.appId, appId)))
       : [];
-  if (!(await startMake(appId, user.id, parsed.data, own.fund ?? tried?.state.fund, under.data || tried?.state.group, withEarlier(said.data, tried?.state.details)))) return { error: BUSY };
+  if (!(await startMake(appId, user.id, parsed.data, own.fund ?? tried?.state.fund, under.data || tried?.state.group, withEarlier(said.data, tried?.state.details), wallets ? also.data : tried?.state.wallets))) return { error: BUSY };
   if (retries) await dismissGoal(appId, retries);
   refresh(appId);
   return {};
@@ -397,6 +399,30 @@ export async function addCopiesAction(appId: string, testIds: string[] | "all", 
     );
   refresh(appId);
   return { made: made.length };
+}
+
+/**
+ * The wallets a test runs with, as they were ticked: a copy is made for each wallet it has none for, and its copy
+ * for each wallet left out is deleted with its results. The original's own wallet stays, being the test itself.
+ * `runNow` runs the copies made.
+ */
+export async function setWalletsAction(testId: string, wallets: string[], runNow = false): Promise<{ error?: string }> {
+  const row = await ownTest(testId);
+  const wanted = z.array(WalletId).safeParse(wallets);
+  if (!wanted.success) return { error: NO_BRAND };
+  const root = row.variantOf ?? row.id;
+  const family = await db()
+    .select({ id: tests.id, wallet: tests.wallet, variantOf: tests.variantOf })
+    .from(tests)
+    .where(and(eq(tests.appId, row.appId), or(eq(tests.id, root), eq(tests.variantOf, root))));
+  const has = family.map(rowWallet);
+  const gone = family.filter((t) => t.id !== root && !wanted.data.includes(rowWallet(t))).map((t) => t.id);
+  const made: string[] = [];
+  for (const w of wanted.data.filter((w) => !has.includes(w))) made.push(...(await addCopies(db(), row.appId, [root], w)).map((t) => t.id));
+  if (gone.length > 0) await deleteTestsAction(row.appId, gone);
+  if (runNow && made.length > 0) await run(row.appId, made);
+  refresh(row.appId);
+  return {};
 }
 
 /** The test with another wallet, opened: its copy for that wallet, made first when it has none. */

@@ -3,10 +3,12 @@
 import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
+import { WALLET_NAME } from "@dappdrill/core";
 import { BrowserWindow } from "@/components/site-preview";
+import { WalletIcon } from "@/components/web3-icons";
 import { cx } from "@/components/ui";
 import { RunButton } from "./run-button";
-import { StateMark } from "./status";
+import { STATE_LABEL, StateMark } from "./status";
 import type { Found, TestItem } from "./test-item";
 
 /**
@@ -16,7 +18,49 @@ import type { Found, TestItem } from "./test-item";
  * step being pointed at. Each of the two closes with what is done from it: the steps with the way to the
  * test's own page, the run with the button that does it again.
  */
-export function TestOpened({ appId, appUrl, item, href }: { appId: string; appUrl: string; item: TestItem; href: string }) {
+export function TestOpened({ appId, appUrl, item: lead, kin = [lead] }: { appId: string; appUrl: string; item: TestItem; kin?: TestItem[] }) {
+  // A test that runs with several wallets opens as the copy its line reads as; the others are a pick away.
+  const [shown, setShown] = useState(lead.id);
+  const item = kin.find((k) => k.id === shown) ?? lead;
+  return (
+    <div id={`lines-${lead.id}`} className="animate-in duration-200 fade-in-0 motion-reduce:animate-none">
+      {kin.length > 1 && <WalletPick kin={kin} shown={item.id} onPick={setShown} />}
+      <Opened key={item.id} appId={appId} appUrl={appUrl} item={item} href={`/apps/${appId}/tests/${item.id}`} />
+    </div>
+  );
+}
+
+/** The wallets a test runs with, each with how it went there; picking one shows the test as it went with it. */
+function WalletPick({ kin, shown, onPick }: { kin: TestItem[]; shown: string; onPick: (id: string) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Wallet" className="flex flex-wrap gap-1.5 px-2 pt-2 sm:pr-3 sm:pl-12">
+      {kin.map((k) => {
+        const on = k.id === shown;
+        const said = k.now ? "Running" : (k.label ?? STATE_LABEL[k.mark]);
+        return (
+          <button
+            key={k.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            title={`${WALLET_NAME[k.wallet]}: ${said}`}
+            onClick={() => onPick(k.id)}
+            className={cx(
+              "inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
+              on ? "border-foreground/25 bg-foreground/[0.06] text-foreground" : "text-muted-foreground hover:bg-foreground/[0.035] hover:text-foreground",
+            )}
+          >
+            <WalletIcon wallet={k.wallet} className="size-3.5" />
+            {WALLET_NAME[k.wallet]}
+            <StateMark state={k.now ? "running" : k.mark} className="size-4 rounded" />
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function Opened({ appId, appUrl, item, href }: { appId: string; appUrl: string; item: TestItem; href: string }) {
   const active = Boolean(item.now);
   const went = item.lines.filter((l) => l.state !== "never" && l.state !== "running");
   const passed = went.filter((l) => l.state === "passed").length;
@@ -38,7 +82,7 @@ export function TestOpened({ appId, appUrl, item, href }: { appId: string; appUr
   };
 
   return (
-    <div id={`lines-${item.id}`} className={cx("grid animate-in items-start gap-x-10 gap-y-6 px-2 pt-2 pb-3 duration-200 fade-in-0 motion-reduce:animate-none sm:pr-3 sm:pl-12", seen && "lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]")}>
+    <div className={cx("grid items-start gap-x-10 gap-y-6 px-2 pt-2 pb-3 sm:pr-3 sm:pl-12", seen && "lg:grid-cols-[minmax(0,1fr)_minmax(0,26rem)]")}>
       <div className="col-span-full">{item.found ? <Finding found={item.found} bad={item.stands !== "unverified"} beside={seen} /> : <p className="max-w-3xl text-sm text-pretty text-muted-foreground">{item.goal}</p>}</div>
 
       <div className={cx("order-3 min-w-0 lg:order-2", !seen && "max-w-3xl")}>

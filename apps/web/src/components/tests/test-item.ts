@@ -6,13 +6,10 @@ import { unwritten } from "@/lib/lines";
 import { saidShort } from "./said";
 import { STATE_LABEL, STATE_TEXT, shortReason, type TestRead, type TestState } from "./status";
 import type { ViewLine } from "./test-run-view";
+import type { Stands } from "./list-items";
 import { viewLines } from "./view-lines";
 
-/**
- * Where a test stands, each test one way: it found a bug, it failed, a run can't do it as it is (its last one
- * stopped on a step that no longer fits the page, or a step was added or reworded since), or its last result.
- */
-export type Stands = "bug" | "failed" | "repair" | "unverified" | "never" | "passed";
+export { listItems, STANDS_ORDER, type Kin, type ListItem, type Stands } from "./list-items";
 
 export function standsAs(test: TestRow, read: TestRead, settled?: TestRunRow): Stands {
   if (settled?.result?.repairable || unwritten(test)) return "repair";
@@ -20,8 +17,6 @@ export function standsAs(test: TestRow, read: TestRead, settled?: TestRunRow): S
   return read.settled;
 }
 
-/** The order of the list: what needs a look first, what passed last. */
-export const STANDS_ORDER: Stands[] = ["bug", "failed", "repair", "unverified", "never", "passed"];
 
 /** A line as the list draws it. `shot` is the page after it in the run the lines read from. */
 export type ItemLine = Pick<ViewLine, "key" | "kind" | "text" | "state" | "label" | "note" | "tone"> & { shot?: string };

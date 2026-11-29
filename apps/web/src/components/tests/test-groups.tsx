@@ -63,6 +63,7 @@ export function GroupHead({
   appId,
   name,
   testIds,
+  count,
   running,
   open,
   onToggle,
@@ -72,7 +73,10 @@ export function GroupHead({
 }: {
   appId: string;
   name?: string;
+  /** What a run of the group runs: each of its tests with every wallet it runs with. */
   testIds: string[];
+  /** How many tests it has, a test and its copies for other wallets counted once. */
+  count: number;
   running: number;
   open: boolean;
   onToggle: () => void;
@@ -99,7 +103,7 @@ export function GroupHead({
         >
           {title}
         </button>
-        <span className="shrink-0 rounded-full bg-foreground/[0.07] px-1.5 py-px text-[11px] font-medium text-muted-foreground tabular-nums">{testIds.length}</span>
+        <span className="shrink-0 rounded-full bg-foreground/[0.07] px-1.5 py-px text-[11px] font-medium text-muted-foreground tabular-nums">{count}</span>
       </span>
       <p className="hidden min-w-0 flex-1 items-center gap-x-3 overflow-hidden pl-1 text-xs whitespace-nowrap sm:flex">{children}</p>
       <span className="relative z-10 ml-auto flex shrink-0 items-center">
@@ -113,7 +117,7 @@ export function GroupHead({
           <DropdownMenuContent align="end" className="min-w-52">
             <DropdownMenuItem onSelect={onSelect}>
               <ListChecks aria-hidden="true" />
-              Select {testIds.length === 1 ? "its test" : `its ${testIds.length} tests`}
+              Select {count === 1 ? "its test" : `its ${count} tests`}
             </DropdownMenuItem>
             {name && (
               <>

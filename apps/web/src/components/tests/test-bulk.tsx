@@ -1,7 +1,7 @@
 "use client";
 
+import { WALLET_NAME } from "@dappdrill/core";
 import { Group, Play, Trash2, Wallet, Wrench, X } from "lucide-react";
-import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { addCopiesAction, deleteTestsAction, repairTestsAction, runAgainstUrlAction, runTestsAction } from "@/actions/tests";
 import { Button } from "@/components/ui/button";
@@ -10,10 +10,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/compon
 import { Input } from "@/components/ui/input";
 import { plural } from "@/lib/format";
 import { walletsLeft } from "@/lib/wallets";
-import type { TestItem } from "./test-item";
+import type { ListItem } from "./list-items";
 import { ANOTHER_WALLET, WalletItems } from "./wallet-picker";
 
-export type Picked = Pick<TestItem, "id" | "name" | "stands" | "group" | "has">;
+/** A line of the list as what is done to it: `ids` are the tests it stands for, its copies for other wallets with it unless the list is narrowed to one. */
+export type Picked = Pick<ListItem, "id" | "name" | "stands" | "group" | "has" | "ids" | "broken" | "wallet">;
 
 /** What a dialog was last opened for, so its words stay as they were while it closes. */
 function useLast<T>(value: T | undefined): T | undefined {
@@ -29,9 +30,8 @@ function useLast<T>(value: T | undefined): T | undefined {
 export function SelectionBar({ appId, picked, more, onAll, onClear, onDelete, onMove }: { appId: string; picked: Picked[]; more: number; onAll: () => void; onClear: () => void; onDelete: () => void; onMove: () => void }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
-  const router = useRouter();
-  const ids = picked.map((t) => t.id);
-  const broken = picked.filter((t) => t.stands === "repair").map((t) => t.id);
+  const ids = picked.flatMap((t) => t.ids);
+  const broken = picked.flatMap((t) => t.broken);
   return (
     <div className="pointer-events-none sticky bottom-4 z-20 flex justify-center">
       <div
@@ -74,7 +74,7 @@ export function SelectionBar({ appId, picked, more, onAll, onClear, onDelete, on
             }
           >
             <Wrench aria-hidden="true" />
-            Repair{broken.length < picked.length ? ` ${broken.length}` : ""}
+            Repair{broken.length < ids.length ? ` ${broken.length}` : ""}
           </Button>
         )}
         <DropdownMenu>
@@ -94,8 +94,6 @@ export function SelectionBar({ appId, picked, more, onAll, onClear, onDelete, on
                   setError(r.error);
                   if (r.error) return;
                   onClear();
-                  // The copies are listed under their wallet, so that is where the list goes.
-                  router.push(`/apps/${appId}?wallet=${wallet}`);
                 })
               }
             />
@@ -127,6 +125,10 @@ export function DeleteTests({ appId, tests: asked, onClose, onDone }: { appId: s
   const [pending, start] = useTransition();
   const tests = useLast(asked);
   const one = tests?.length === 1 ? tests[0] : undefined;
+  const ids = (tests ?? []).flatMap((t) => t.ids);
+  // A line stands for its copies too, unless the list is narrowed to one wallet: then the others stay.
+  const all = tests?.some((t) => t.ids.length > 1);
+  const left = tests?.some((t) => t.ids.length < t.has.length);
   return (
     <Dialog open={Boolean(asked)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
@@ -134,8 +136,8 @@ export function DeleteTests({ appId, tests: asked, onClose, onDone }: { appId: s
           <DialogTitle>{one ? "Delete this test?" : `Delete ${plural(tests?.length ?? 0, "test")}?`}</DialogTitle>
           <DialogDescription>
             {one ? `“${one.name}” and its results go.` : "Their results go with them."}
-            {/* Deleting takes the test of this wallet only, which the list doesn't show. */}
-            {tests?.some((t) => t.has.length > 1) && (one ? " The same test with other wallets stays." : " The same tests with other wallets stay.")} This can&apos;t be undone.
+            {all && (one ? ` It goes for all ${one.ids.length} wallets it runs with.` : " Each goes for every wallet it runs with.")}
+            {left && (one ? ` Only its copy for ${WALLET_NAME[one.wallet]} goes: the other wallets keep theirs.` : " Only the copies for the wallet shown go: the other wallets keep theirs.")} This can&apos;t be undone.
           </DialogDescription>
         </DialogHeader>
         <DialogFooter>
@@ -150,10 +152,7 @@ export function DeleteTests({ appId, tests: asked, onClose, onDone }: { appId: s
             disabled={pending}
             onClick={() =>
               start(async () => {
-                await deleteTestsAction(
-                  appId,
-                  (tests ?? []).map((t) => t.id),
-                );
+                await deleteTestsAction(appId, ids);
                 onDone();
               })
             }
@@ -181,7 +180,7 @@ export function RunAgainst({ appId, appUrl, test: asked, onClose }: { appId: str
             e.preventDefault();
             if (!test) return;
             start(async () => {
-              const r = await runAgainstUrlAction(appId, url, [test.id]);
+              const r = await runAgainstUrlAction(appId, url, test.ids);
               setError(r.error);
               if (!r.error) onClose();
             });

@@ -17,7 +17,6 @@ import { Start } from "@/components/tests/start";
 import { readTest } from "@/components/tests/status";
 import { familyWallets, makingItem, standsAs, STANDS_ORDER, testItem } from "@/components/tests/test-item";
 import { TestList } from "@/components/tests/test-list";
-import { WalletTabs } from "@/components/tests/wallet-tabs";
 import { MakeWork, RepairWork, type RepairRow } from "@/components/tests/working";
 import { OUR_SIDE, plainError, plural, timeAgo } from "@/lib/format";
 import { firstSetups, startUnwritten } from "@/lib/lines";
@@ -27,6 +26,7 @@ import { readSite } from "@/lib/site";
 import { goalGroups, sinceLook } from "@/lib/open-goals";
 import { requireApp, type App } from "@/lib/session";
 import { startChoices } from "@/lib/starts";
+import { usesWallet } from "@/lib/wallets";
 
 /** The tab's title says where the work is, for someone who left the page open and went elsewhere. */
 export async function generateMetadata({ params }: { params: Promise<{ appId: string }> }): Promise<Metadata> {
@@ -85,12 +85,11 @@ export default async function AppPage({ params, searchParams }: { params: Promis
   const listed = [...tests].sort((a, b) => Number(ready.has(b.id)) - Number(ready.has(a.id)) || STANDS_ORDER.indexOf(stands.get(a.id)!) - STANDS_ORDER.indexOf(stands.get(b.id)!));
   const families = familyWallets(tests);
   const items = listed.map((t) => testItem({ test: t, read: reads.get(t.id)!, stands: stands.get(t.id)!, settled: settled.get(t.id), latest: latest.get(t.id), recent: outcomes.get(t.id) ?? [], fresh: fresh.has(t.id), has: families.get(t.variantOf ?? t.id)! }));
-  // Once a test runs with another wallet, each wallet's tests are a tab of their own, the default wallet's first; until then the list is one.
+  // The wallets the app's tests run with, the default first: with more than one, the list shows each test's and can be narrowed to one.
   const wallets = WalletId.options.filter((w) => tests.some((t) => rowWallet(t) === w));
-  const tab = wallets.some((w) => w !== DEFAULT_WALLET) ? (wallets.find((w) => w === asked) ?? wallets[0]) : undefined;
-  const inTab = tab ? items.filter((t) => t.wallet === tab) : items;
-  // Tests are generated with the default wallet, so that is the tab they are added and generated in.
-  const here = !tab || tab === DEFAULT_WALLET;
+  const narrowedTo = WalletId.safeParse(asked).data;
+  // Each test once, as it was made, for adding a wallet to several: the wallets it has and whether it has to do with the wallet at all.
+  const originals = tests.filter((t) => !t.variantOf).map((t) => ({ id: t.id, name: t.name, group: t.group ?? undefined, has: families.get(t.id)!, uses: usesWallet(t) }));
 
   // Runs spend what the app's own account holds, so the owner should see which it is and what is left on it.
   // The chains a run starts with: the ones the owner named and those the app asked the wallet for, or all it was seen to use.
@@ -152,7 +151,7 @@ export default async function AppPage({ params, searchParams }: { params: Promis
           chains={used.map((c) => c.id)}
           chainUnseen={chainUnseen}
           account={account}
-          action={(tests.length > 0 || (make && !halted)) && <AppActions appId={appId} appUrl={app.url} tests={tests.length} families={[...families.values()]} running={activeIds.length > 0} making={Boolean(making)} canMake={manage} />}
+          action={(tests.length > 0 || (make && !halted)) && <AppActions appId={appId} appUrl={app.url} tests={tests.length} families={originals} running={activeIds.length > 0} making={Boolean(making)} canMake={manage} />}
         />
 
         {whole && <MakeWork appUrl={app.url} make={whole} next={next} first={first} email={whole.requestedBy === user.id ? user.email : undefined} />}
@@ -245,16 +244,16 @@ export default async function AppPage({ params, searchParams }: { params: Promis
 
         {tests.length > 0 || (make && !whole) ? (
           <TestList
-            key={tab}
             appId={appId}
             appUrl={app.url}
-            items={inTab}
-            making={here ? adding.map(makingItem) : []}
+            items={items}
+            wallets={wallets}
+            wallet={narrowedTo}
+            making={adding.map(makingItem)}
             now={Date.now()}
             lastRun={lastRun && timeAgo(lastRun)}
-            fresh={here ? fresh.size : 0}
-            add={here && <AddTest appId={appId} starts={startChoices(app)} groups={[...new Set(tests.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b))} box />}
-            tabs={tab && <WalletTabs appId={appId} on={tab} tabs={wallets.map((w) => ({ wallet: w, tests: items.filter((t) => t.wallet === w).map(({ id, stands, now }) => ({ id, stands, now })) }))} />}
+            fresh={fresh.size}
+            add={<AddTest appId={appId} starts={startChoices(app)} wallets={wallets} groups={[...new Set(tests.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b))} box />}
           />
         ) : (
           !make && <Start appId={appId} url={app.url} site={(await readSite(app.url)) ?? { url: app.url, framable: false }} wallet={app.settings.wallets[0]} chainId={chain?.id} canMake={manage} starts={startChoices(app)} />

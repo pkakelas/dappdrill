@@ -1,18 +1,24 @@
 "use client";
 
-import { ListChevronsDownUp, ListChevronsUpDown, Search } from "lucide-react";
+import { DEFAULT_WALLET, WALLET_NAME, type WalletId } from "@dappdrill/core";
+import { Check, ChevronDown, ListChevronsDownUp, ListChevronsUpDown, Search } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { cx } from "@/components/ui";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { WalletIcon } from "@/components/web3-icons";
 import { plural } from "@/lib/format";
 import { LiveDot } from "./status";
 import { DeleteTests, RunAgainst, SelectionBar, type Picked } from "./test-bulk";
 import { GroupHead, MoveTests, NO_GROUP, RenameGroup, useFolded } from "./test-groups";
-import type { MakingItem, Stands, TestItem } from "./test-item";
+import { listItems, type ListItem, type Stands } from "./list-items";
+import type { MakingItem, TestItem } from "./test-item";
 import { MakingRow } from "./test-making";
+import { RunButton } from "./run-button";
 import { TestRow } from "./test-row";
+import { TestWallets } from "./test-wallets";
 
 export type Kind = Stands | "running";
 
@@ -39,14 +45,20 @@ const LOOK: Kind[] = ["bug", "failed", "repair", "unverified"];
  * The app's tests: how they stand as filters to press, then one card with the line that adds a test, the tests
  * being generated, and each test on a line that opens in place. Once a test names a group, the tests are listed
  * under their groups' headings, which open and close. Picking tests brings up what can be done to several at once.
- * Once tests run with other wallets, `tabs` is the row of wallets above, and `items` the tests of the one picked.
+ * A test with copies for other wallets is one line that shows each wallet. Once tests run with other wallets
+ * (`wallets`, the ones any test runs with), the list can be narrowed to one wallet's tests, `wallet` at first.
  */
-export function TestList({ appId, appUrl, items, making = [], now, lastRun, fresh, add, tabs }: { appId: string; appUrl: string; items: TestItem[]; making?: MakingItem[]; now: number; lastRun?: string; fresh: number; add?: ReactNode; tabs?: ReactNode }) {
+export function TestList({ appId, appUrl, items: all, wallets, wallet: first, making = [], now, lastRun, fresh, add }: { appId: string; appUrl: string; items: TestItem[]; wallets: WalletId[]; wallet?: WalletId; making?: MakingItem[]; now: number; lastRun?: string; fresh: number; add?: ReactNode }) {
   const [filter, setFilter] = useState<Kind>();
+  const [wallet, setWallet] = useState(first && wallets.includes(first) ? first : undefined);
+  const [choosing, setChoosing] = useState<ListItem>();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [deleting, setDeleting] = useState<Picked[]>();
+  const items = listItems(all, wallet);
+  // Tests are generated with the default wallet, so a list narrowed to another leaves out the ones being generated and the line that adds one.
+  const here = !wallet || wallet === DEFAULT_WALLET;
   const [against, setAgainst] = useState<Picked>();
   const [moving, setMoving] = useState<Picked[]>();
   const [renaming, setRenaming] = useState<string>();
@@ -57,9 +69,9 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
   const at = kinds.some((k) => k.kind === filter) ? filter : undefined;
   const words = query.trim().toLowerCase();
   const shown = items.filter((t) => (!at || is(t, at)) && (!words || t.name.toLowerCase().includes(words) || t.goal.toLowerCase().includes(words)));
-  const picked = shown.filter((t) => selected.has(t.id));
+  const picked = shown.filter((t) => selected.has(t.family));
   // The tests being generated come first, where each will be once it is ready. They aren't tests yet, so a narrowed list leaves them out.
-  const coming = at || words ? [] : making;
+  const coming = at || words || !here ? [] : making;
 
   // The groups the tests name, and the tests shown under each: a group with something to look at first, the tests that name none last.
   const groups = [...new Set(items.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b)).map((name) => ({ name, count: items.filter((t) => t.group === name).length }));
@@ -80,25 +92,35 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
     return next;
   };
   // What is picked is what is in sight: narrowing the list drops the rest.
-  const narrow = (to: { filter?: Kind; query?: string }) => {
+  const narrow = (to: { filter?: Kind; query?: string; wallet?: WalletId }) => {
     if ("filter" in to) setFilter(to.filter);
+    if ("wallet" in to) {
+      setWallet(to.wallet);
+      // Kept in the address, so a reload or a link back comes to the same wallet.
+      const url = new URL(window.location.href);
+      if (to.wallet) url.searchParams.set("wallet", to.wallet);
+      else url.searchParams.delete("wallet");
+      window.history.replaceState(null, "", url);
+    }
     if (to.query !== undefined) setQuery(to.query);
     setSelected(new Set());
   };
 
-  const row = (item: TestItem) => (
+  const row = (item: ListItem) => (
     <TestRow
-      key={item.id}
+      key={item.family}
       appId={appId}
       appUrl={appUrl}
       item={item}
-      open={opened.has(item.id)}
-      onOpen={() => setOpened(toggle(opened, item.id, !opened.has(item.id)))}
-      selected={selected.has(item.id)}
-      onSelect={(on) => setSelected(toggle(selected, item.id, on))}
+      wallets={wallet || wallets.length < 2 ? 0 : wallets.length}
+      open={opened.has(item.family)}
+      onOpen={() => setOpened(toggle(opened, item.family, !opened.has(item.family)))}
+      selected={selected.has(item.family)}
+      onSelect={(on) => setSelected(toggle(selected, item.family, on))}
       onDelete={() => setDeleting([item])}
       onRunAgainst={() => setAgainst(item)}
       onMove={() => setMoving([item])}
+      onWallets={() => setChoosing(item)}
     />
   );
 
@@ -116,9 +138,7 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
         )}
       </div>
 
-      {tabs}
-
-      {items.length > 0 && (
+      {(items.length > 0 || wallet) && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           {kinds.length === 1 ? (
             <p aria-label="How the tests stand" className={cx("inline-flex h-8 items-center gap-2 text-sm font-medium", kinds[0]!.tone)}>
@@ -139,8 +159,10 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
               ))}
             </div>
           )}
-          {(items.length >= SEARCH_FROM || groups.length > 0) && (
+          {(items.length >= SEARCH_FROM || groups.length > 0 || wallets.length > 1) && (
             <div className="flex w-full items-center gap-1.5 sm:w-auto">
+              {wallets.length > 1 && <WalletFilter wallets={wallets} items={all} on={wallet} onPick={(w) => narrow({ wallet: w })} />}
+              {wallet && <RunButton target={{ appId, testIds: shown.flatMap((t) => t.ids) }} active={shown.some((t) => t.now)} label="Run these" size="sm" quiet />}
               {items.length >= SEARCH_FROM && (
                 <div className="relative min-w-0 flex-1 sm:w-60 sm:flex-none">
                   <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -168,7 +190,7 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
 
       {/* One card: the line that adds a test, the tests being generated, then the tests, under their groups when they name any. */}
       <div className="divide-y overflow-clip rounded-xl border bg-card shadow-xs">
-        {add && <div className="p-1.5">{add}</div>}
+        {add && here && <div className="p-1.5">{add}</div>}
         {coming.length > 0 && (
           <ul className="divide-y">
             {coming.map((item) => (
@@ -182,11 +204,12 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
                 <GroupHead
                   appId={appId}
                   name={s.name}
-                  testIds={s.tests.map((t) => t.id)}
+                  testIds={s.tests.flatMap((t) => t.ids)}
+                  count={s.tests.length}
                   running={s.tests.filter((t) => t.now).length}
                   open={!closed(s.name)}
                   onToggle={() => setFolded(toggle(folded, s.name ?? "", !folded.has(s.name ?? "")))}
-                  onSelect={() => setSelected(new Set([...selected, ...s.tests.map((t) => t.id)]))}
+                  onSelect={() => setSelected(new Set([...selected, ...s.tests.map((t) => t.family)]))}
                   onRename={() => setRenaming(s.name)}
                 >
                   {KINDS.flatMap((k) => {
@@ -220,7 +243,7 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
           appId={appId}
           picked={picked}
           more={shown.length - picked.length}
-          onAll={() => setSelected(new Set(shown.map((t) => t.id)))}
+          onAll={() => setSelected(new Set(shown.map((t) => t.family)))}
           onClear={() => setSelected(new Set())}
           onDelete={() => setDeleting(picked)}
           onMove={() => setMoving(picked)}
@@ -230,6 +253,7 @@ export function TestList({ appId, appUrl, items, making = [], now, lastRun, fres
       <RenameGroup appId={appId} group={renaming} groups={groups} onClose={() => setRenaming(undefined)} />
       <DeleteTests appId={appId} tests={deleting} onClose={() => setDeleting(undefined)} onDone={() => (setDeleting(undefined), setSelected(new Set()))} />
       <RunAgainst appId={appId} appUrl={appUrl} test={against} onClose={() => setAgainst(undefined)} />
+      <TestWallets test={choosing} onClose={() => setChoosing(undefined)} />
     </section>
   );
 }
@@ -253,5 +277,47 @@ function Chip({ on, tone, onClick, children }: { on: boolean; tone?: string; onC
     >
       {children}
     </button>
+  );
+}
+
+/**
+ * Narrows the list to the tests that run with one wallet. Each wallet says how many tests run with it and, with a
+ * dot, the worst of how they stand, so a wallet in trouble shows without picking it.
+ */
+function WalletFilter({ wallets, items, on, onPick }: { wallets: WalletId[]; items: TestItem[]; on?: WalletId; onPick: (wallet?: WalletId) => void }) {
+  const mine = (w: WalletId) => items.filter((t) => t.wallet === w);
+  const worst = (tests: TestItem[]) => KINDS.find((k) => tests.some((t) => is(t, k.kind)));
+  const mark = (tests: TestItem[]) => {
+    const k = worst(tests);
+    return k && k.kind !== "passed" && k.kind !== "never" ? <Dot kind={k} /> : null;
+  };
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 gap-2 bg-card font-normal">
+          {on ? <WalletIcon wallet={on} className="size-4" /> : mark(items)}
+          {on ? WALLET_NAME[on] : "All wallets"}
+          <ChevronDown aria-hidden="true" className="text-muted-foreground" />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-60">
+        <DropdownMenuItem onSelect={() => onPick(undefined)}>
+          <Check aria-hidden="true" className={cx(on && "invisible")} />
+          All wallets
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {wallets.map((w) => (
+          <DropdownMenuItem key={w} onSelect={() => onPick(w)}>
+            <Check aria-hidden="true" className={cx(on !== w && "invisible")} />
+            <WalletIcon wallet={w} className="size-4" />
+            {WALLET_NAME[w]}
+            <span className="ml-auto flex items-center gap-2 pl-3 text-xs text-muted-foreground tabular-nums">
+              {mark(mine(w))}
+              {plural(mine(w).length, "test")}
+            </span>
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

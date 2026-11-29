@@ -1,14 +1,14 @@
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { MakeState, newId, noteDone, sentence, setupWithRecordings, withFoundChains, withNotes, type ChainConfig, type DrillEventSink, type Tried, type Fault, type LineResult, type MakeGoal, type Suite, type TestResult } from "@dappdrill/core";
-import { addTest, appTests, makes, testRuns, updateApp, type Db } from "@dappdrill/db";
+import { addCopies, addTest, appTests, makes, queueRuns, testRuns, updateApp, type Db } from "@dappdrill/db";
 import type { Attempt, Looked } from "@dappdrill/engine";
 import type { Engine } from "@dappdrill/engine/fake";
 import type { PgBoss } from "pg-boss";
 import { artifactsDir, shareArtifacts } from "../artifacts.js";
 import { errorMessage, logger, type Logger } from "../log.js";
 import { notifyMake } from "../notify/make.js";
-import { QUEUES, type MakeJob } from "../queues.js";
+import { QUEUES, type MakeJob, type TestsJob } from "../queues.js";
 import { appSuite, buildTarget, loadApp, type AppRow } from "../target.js";
 import { makeStopAsked, stopSignal, throttle } from "./stop.js";
 import { appTurn } from "./turn.js";
@@ -29,18 +29,25 @@ export async function runMake(db: Db, engine: Engine, boss: PgBoss, makeId: stri
   // Makes and repairs on an app go one at a time, and so do all jobs on a kept account: the rest wait their turn.
   const lock = await appTurn(db, boss, app.id, QUEUES.make, { makeId } satisfies MakeJob, log);
   if (!lock) return;
+  let copies: string[] = [];
   try {
     // Stopped while it waited its turn.
     if (await makeStopAsked(db, makeId)) return void (await db.update(makes).set({ status: "stopped", finishedAt: new Date() }).where(eq(makes.id, makeId)));
-    await make(db, engine, app, row, signal, log);
+    copies = await make(db, engine, app, row, signal, log);
   } finally {
     await lock.release();
   }
+  // After the lock is let go: on a kept account the run needs it.
+  const batchId = await queueRuns(db, app.id, copies, "make");
+  if (batchId) await boss.send(QUEUES.tests, { batchId } satisfies TestsJob);
 }
 
-async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$inferSelect, shutdown: AbortSignal, log: Logger): Promise<void> {
+/** Returns the copies made of the test kept, one for each other wallet the owner asked it to run with. */
+async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$inferSelect, shutdown: AbortSignal, log: Logger): Promise<string[]> {
   const dir = artifactsDir("makes", row.id);
-  const state = MakeState.parse(row.goal ? { stage: "making", goals: [{ goal: row.goal, status: "making" }], fund: row.state.fund, group: row.state.group } : {});
+  const { fund, group, details, wallets } = row.state;
+  const state = MakeState.parse(row.goal ? { stage: "making", goals: [{ goal: row.goal, status: "making" }], fund, group, details, wallets } : {});
+  const copies: string[] = [];
   /** What the look and each make came back with. */
   let costUsd = 0;
   /** What the engine says was spent so far, the makes that were stopped or broke included. */
@@ -105,6 +112,10 @@ async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$infe
       goal.stands = made.stands;
       const proof = made.runs.at(-1);
       if (proof) await keepProof(db, app.id, goal.testId, batchId, proof, dir, `make-${n}`).catch((e) => log.warn(`could not keep the run that proved “${made.test!.name}”: ${errorMessage(e)}`));
+      for (const wallet of state.wallets ?? []) {
+        const copy = await addCopies(db, app.id, [goal.testId], wallet).catch((e) => void log.warn(`could not copy “${made.test!.name}” for ${wallet}: ${errorMessage(e)}`));
+        copies.push(...(copy ?? []).map((t) => t.id));
+      }
       log.info(`${made.test.name}: kept, ${made.stands}`);
     } else log.info(`no test for “${attempt.goal}”: ${attempt.why}`);
     save();
@@ -168,6 +179,7 @@ async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$infe
   await db.update(makes).set({ status: end, state, costUsd: spent(), error, finishedAt: new Date() }).where(eq(makes.id, row.id));
   log.info(`${end}: ${state.goals.filter((g) => g.status === "kept").length} tests kept, $${spent().toFixed(2)}`);
   if (end !== "stopped") await notifyMake(db, app, row.id, end);
+  return copies;
 }
 
 type LearnedFrom = "look" | "maker" | "unkept";

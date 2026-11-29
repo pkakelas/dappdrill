@@ -174,7 +174,7 @@ export default async function TestPage({ params, searchParams }: { params: Promi
       {state.active && <AutoRefresh every={2000} />}
 
       <header className="flex flex-col gap-5">
-        <Link href={wallet === DEFAULT_WALLET ? `/apps/${appId}` : `/apps/${appId}?wallet=${wallet}`} className="-ml-1 inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <Link href={`/apps/${appId}`} className="-ml-1 inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" aria-hidden="true" />
           Tests
         </Link>
