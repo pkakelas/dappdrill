@@ -8,10 +8,11 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { BatchStatus } from "@/components/tests/batch-status";
+import { RerunButton } from "@/components/tests/rerun-button";
 import { STATE_LABEL, STATE_TEXT, StateMark, shortReason } from "@/components/tests/status";
 import { cx } from "@/components/ui";
 import { WalletIcon } from "@/components/web3-icons";
-import { dateTime, hostFromUrl, minutesBetween, timeAgo, TRIGGER_LABEL } from "@/lib/format";
+import { dateTime, hostFromUrl, minutesBetween, plural, tidy, timeAgo, TRIGGER_LABEL } from "@/lib/format";
 import { requireApp } from "@/lib/session";
 
 type Params = { appId: string; batchId: string };
@@ -46,6 +47,8 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
   ]);
   const rank = new Map(ordered.map((t, i) => [t.id, i]));
   results.sort((a, b) => rank.get(a.test.id)! - rank.get(b.test.id)!);
+  // Worth running again: what didn't pass, less the tests a repair has to write again first.
+  const again = batch.active > 0 ? 0 : results.filter(({ run }) => (run.status === "failed" || run.status === "unverified" || run.status === "stopped") && !run.result?.repairable).length;
 
   return (
     <div className="page flex flex-col gap-8">
@@ -56,10 +59,13 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
           Runs
         </Link>
         <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-pretty">
-            {TRIGGER_LABEL[batch.trigger]}
-            {batch.url && <span className="font-normal text-muted-foreground"> against {hostFromUrl(batch.url)}</span>}
-          </h1>
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-pretty">
+              {TRIGGER_LABEL[batch.trigger]}
+              {batch.url && <span className="font-normal text-muted-foreground"> against {hostFromUrl(batch.url)}</span>}
+            </h1>
+            {again > 0 && <RerunButton appId={appId} batchId={batchId} label={again === results.length ? "Run again" : `Run ${plural(again, "test")} again`} />}
+          </div>
           <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
             <span title={dateTime(batch.startedAt)}>{timeAgo(batch.startedAt)}</span>
             {batch.finishedAt && (
@@ -97,7 +103,7 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
                   {reason && (run.status === "failed" || run.status === "unverified") && (
                     <span className={cx("truncate text-xs", run.status === "failed" ? "text-bad" : "text-muted-foreground")}>
                       {run.result?.repairable && "Needs repair · "}
-                      {shortReason(reason, run.status === "failed")}
+                      {tidy(shortReason(reason, run.status === "failed"))}
                     </span>
                   )}
                 </div>

@@ -76,7 +76,8 @@ export function AppActions({ appId, appUrl, tests, families, running, making, ca
   if (against) return <RunAgainst appId={appId} appUrl={appUrl} onClose={() => setAgainst(false)} />;
   return (
     <div className="flex items-center gap-2">
-      <RunButton target={{ appId, all: true }} active={running} label="Run all" size="md" />
+      {/* The list shows one wallet's tests and this runs every wallet's, so with more than one wallet it says how many. */}
+      <RunButton target={{ appId, all: true }} active={running} label={new Set(families.flat()).size > 1 ? `Run all ${tests}` : "Run all"} size="md" />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button type="button" variant="outline" size="icon" aria-label="More">

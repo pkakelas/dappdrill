@@ -132,7 +132,11 @@ export function DeleteTests({ appId, tests: asked, onClose, onDone }: { appId: s
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{one ? "Delete this test?" : `Delete ${plural(tests?.length ?? 0, "test")}?`}</DialogTitle>
-          <DialogDescription>{one ? `“${one.name}” and its results go.` : "Their results go with them."} This can&apos;t be undone.</DialogDescription>
+          <DialogDescription>
+            {one ? `“${one.name}” and its results go.` : "Their results go with them."}
+            {/* Deleting takes the test of this wallet only, which the list doesn't show. */}
+            {tests?.some((t) => t.has.length > 1) && (one ? " The same test with other wallets stays." : " The same tests with other wallets stay.")} This can&apos;t be undone.
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>

@@ -4,7 +4,7 @@ import type { GoalDetail } from "@dappdrill/core";
 import { Check, Ellipsis, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { dismissGoalAction, dismissMakeAction, makeTestAction, retryMakeAction, type GoalRef } from "@/actions/tests";
 import { cx } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,33 @@ import { Details } from "./details";
 import { Need } from "./needs-you";
 
 const KEY = "That looks like a private key. This text isn't encrypted, so take it out.";
+
+/**
+ * The X that takes an item off the list of what needs the owner. Nothing brings a dismissed item back, and some
+ * hold what may be a bug in the app, so the first click only arms it for a few seconds and says so.
+ */
+function Dismiss({ label, disabled, onDismiss }: { label: string; disabled?: boolean; onDismiss: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return;
+    const t = setTimeout(() => setArmed(false), 4000);
+    return () => clearTimeout(t);
+  }, [armed]);
+  return (
+    <Button
+      type="button"
+      variant={armed ? "outline" : "ghost"}
+      size={armed ? "sm" : "icon-sm"}
+      aria-label={armed ? undefined : label}
+      title={armed ? undefined : label}
+      disabled={disabled}
+      onClick={() => (armed ? onDismiss() : setArmed(true))}
+      className={armed ? "border-bad text-bad hover:text-bad" : "text-muted-foreground"}
+    >
+      {armed ? `Click again to ${label.toLowerCase()}` : <X aria-hidden="true" />}
+    </Button>
+  );
+}
 
 /**
  * What we couldn't write a test for, on the app's list of what needs its owner: our question when we have one,
@@ -54,20 +81,7 @@ export function GoalNeed({ appId, goals, ask, why, locked }: { appId: string; go
               <Link href={one!.href}>Open</Link>
             </Button>
           )}
-          {!locked && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label={many ? `Dismiss all ${goals.length}` : "Dismiss"}
-              title={many ? `Dismiss all ${goals.length}` : "Dismiss"}
-              disabled={pending}
-              onClick={dismiss}
-              className="text-muted-foreground"
-            >
-              <X aria-hidden="true" />
-            </Button>
-          )}
+          {!locked && <Dismiss label={many ? `Dismiss all ${goals.length}` : "Dismiss"} disabled={pending} onDismiss={dismiss} />}
         </>
       }
     >
@@ -117,9 +131,7 @@ export function LostNeed({ makeId, name, why }: { makeId: string; name: string; 
           >
             {retrying ? "Starting…" : "Try again"}
           </Button>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Dismiss ${name}`} title="Dismiss" disabled={pending} onClick={() => dismiss(() => dismissMakeAction(makeId))} className="text-muted-foreground">
-            <X aria-hidden="true" />
-          </Button>
+          <Dismiss label="Dismiss" disabled={pending} onDismiss={() => dismiss(() => dismissMakeAction(makeId))} />
         </>
       }
     >

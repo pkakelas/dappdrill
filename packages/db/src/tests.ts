@@ -202,6 +202,8 @@ export interface Batch {
   finishedAt: Date | null;
   /** Another deploy of the app the batch ran against, when it didn't run against the app's own URL. */
   url: string | null;
+  /** The one test it ran, when it ran only one: its name and the wallet it runs with. */
+  only: { name: string; wallet: WalletId } | null;
 }
 
 /** The app's runs (batches of results), newest first. Nothing is stored for a batch beyond its results. */
@@ -219,14 +221,18 @@ export async function listBatches(db: Db, appId: string, limit = 50): Promise<Ba
       startedAt: min(testRuns.createdAt),
       finishedAt: max(testRuns.finishedAt),
       url: min(testRuns.url),
+      name: min(tests.name),
+      wallet: min(tests.wallet),
     })
     .from(testRuns)
+    .innerJoin(tests, eq(tests.id, testRuns.testId))
     .where(eq(testRuns.appId, appId))
     .groupBy(testRuns.batchId)
     .orderBy(desc(min(testRuns.createdAt)))
     .limit(limit);
-  return rows.map((r) => ({
+  return rows.map(({ name, wallet, ...r }) => ({
     ...r,
+    only: r.total === 1 && name ? { name, wallet: (wallet as WalletId | null) ?? DEFAULT_WALLET } : null,
     trigger: (r.trigger ?? "manual") as Trigger,
     startedAt: new Date(r.startedAt as unknown as string),
     finishedAt: r.active > 0 || !r.finishedAt ? null : new Date(r.finishedAt as unknown as string),

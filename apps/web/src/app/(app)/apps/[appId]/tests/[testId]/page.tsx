@@ -6,6 +6,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { CopyButton } from "@/components/copy-button";
 import { TestEditor } from "@/components/tests/lines-editor";
 import { RepairButton } from "@/components/tests/repair-button";
 import { SigningReviews } from "@/components/tests/run-details";
@@ -21,6 +22,8 @@ import { WalletIcon } from "@/components/web3-icons";
 import { cx } from "@/components/ui";
 import { buttonVariants } from "@/components/ui/button";
 import { artifactUrl } from "@/lib/artifacts";
+import { bugReport } from "@/lib/bug-report";
+import { env } from "@/lib/env";
 import { timeAgo } from "@/lib/format";
 import { unwritten } from "@/lib/lines";
 import { requireApp } from "@/lib/session";
@@ -258,7 +261,25 @@ export default async function TestPage({ params, searchParams }: { params: Promi
 
             {/* A failure on the bug the test was kept for is said once, as that bug. */}
             {test.faults.length > 0 && (
-              <StatusNote title={word.label === "Bug found" ? undefined : state.settled === "passed" ? "Kept for a bug it found. It passes now." : "The bug this test was kept for"}>
+              <StatusNote
+                title={word.label === "Bug found" ? undefined : state.settled === "passed" ? "Kept for a bug it found. It passes now." : "The bug this test was kept for"}
+                // Only beside a run that failed on it: the steps copied are that run's, up to where it failed.
+                action={
+                  onBug && (
+                    <CopyButton
+                      label="Copy bug report"
+                      text={bugReport({
+                        test: test.name,
+                        faults: test.faults,
+                        lines,
+                        wallet: WALLET_NAME[wallet],
+                        start: new URL(test.startPath, run?.url ?? app.url).href,
+                        link: `${env.appUrl}${here}${picked ? `?run=${picked.id}` : ""}`,
+                      })}
+                    />
+                  )
+                }
+              >
                 {test.faults.map((f, i) => (
                   <div key={i} className="flex flex-col gap-2">
                     <p className={cx("text-pretty", word.label === "Bug found" ? "text-base font-medium" : "text-muted-foreground")}>{f.what}</p>

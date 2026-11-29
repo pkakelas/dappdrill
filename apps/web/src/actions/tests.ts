@@ -1,8 +1,8 @@
 "use server";
 
 import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
-import { accountOf, addCopies, addTest, appTests, db, makes, nameTests, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type Trigger } from "@dappdrill/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { accountOf, addCopies, addTest, appTests, db, makes, nameTests, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type RunStatus, type Trigger } from "@dappdrill/db";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
@@ -32,11 +32,15 @@ async function run(appId: string, testIds: string[], trigger: Trigger = "manual"
   const ids = testIds.filter((id) => !busy.some((b) => b.id === id));
   const batchId = await queueRuns(db(), appId, ids, trigger, url);
   if (batchId) await enqueue("tests.run", { batchId });
+  return batchId;
 }
 
 const allIds = async (appId: string) => (await db().select({ id: tests.id }).from(tests).where(eq(tests.appId, appId))).map((t) => t.id);
 
 const refresh = (appId: string) => revalidatePath(`/apps/${appId}`, "layout");
+
+/** How a result ended when its test is worth running again. */
+const RERUN: RunStatus[] = ["failed", "unverified", "stopped"];
 
 // ---------------------------------------------------------------- running
 
@@ -74,6 +78,29 @@ export async function runAgainstUrlAction(appId: string, url: string, testIds?: 
   await run(appId, testIds ? all.filter((id) => testIds.includes(id)) : all, "manual", parsed.data);
   refresh(appId);
   return {};
+}
+
+/**
+ * Runs again the tests of a run that didn't pass, against the deploy that run was against, and opens the new run.
+ * A test that needs a repair is left out: it would stop at the same line again.
+ */
+export async function rerunAction(appId: string, batchId: string): Promise<{ error?: string }> {
+  await requireApp(appId);
+  const rows = await db()
+    .select({ testId: testRuns.testId, status: testRuns.status, url: testRuns.url, repairable: sql<boolean>`coalesce((${testRuns.result}->>'repairable')::boolean, false)` })
+    .from(testRuns)
+    .where(and(eq(testRuns.appId, appId), eq(testRuns.batchId, batchId)));
+  const again = rows.filter((r) => RERUN.includes(r.status) && !r.repairable);
+  if (again.length === 0) return { error: "Nothing in this run is left to run again." };
+  const started = await run(
+    appId,
+    again.map((r) => r.testId),
+    "manual",
+    again[0]!.url ?? undefined,
+  );
+  if (!started) return { error: "Those tests are running already." };
+  refresh(appId);
+  redirect(`/apps/${appId}/runs/${started}`);
 }
 
 /** Stops the app's runs, or those of the given tests. A batch shares one browser setup, so the worker stops the whole batch a running test is in. */

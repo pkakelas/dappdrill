@@ -26,10 +26,12 @@ export function dateTime(d: Date | string): string {
   return new Date(d).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + " UTC";
 }
 
+/** "4 min", "3 h 59 min". */
 export function minutesBetween(a: Date | string | null, b: Date | string | null): string {
   if (!a || !b) return "";
   const m = Math.max(1, Math.round((new Date(b).getTime() - new Date(a).getTime()) / MIN));
-  return `${m} min`;
+  if (m < 60) return `${m} min`;
+  return m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} h`;
 }
 
 /** "44s", "1m 23s". */
@@ -88,4 +90,5 @@ export function tidy(text: string): string {
     .trim();
 }
 
-export const TRIGGER_LABEL = { manual: "Run by you", make: "When the tests were generated", schedule: "Daily run", repair: "After a repair" } as const;
+/** Why a run started. Nothing records who started one by hand, so it doesn't say "you": a teammate reads it too. */
+export const TRIGGER_LABEL = { manual: "Run by hand", make: "When the tests were generated", schedule: "Daily run", repair: "After a repair" } as const;

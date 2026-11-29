@@ -1,4 +1,4 @@
-import { WALLET_NAME } from "@dappdrill/core";
+import { DEFAULT_WALLET, WALLET_NAME } from "@dappdrill/core";
 import { db, listBatches, makes, runHistory, type Batch } from "@dappdrill/db";
 import { desc, eq } from "drizzle-orm";
 import { ListPlus, Wrench } from "lucide-react";
@@ -9,6 +9,7 @@ import { HISTORY_DAYS, RunHistory } from "@/components/tests/app-stats";
 import { BatchStatus } from "@/components/tests/batch-status";
 import { StateMark, type TestState } from "@/components/tests/status";
 import { Empty } from "@/components/ui";
+import { WalletIcon } from "@/components/web3-icons";
 import { DAY, dateTime, hostFromUrl, minutesBetween, plainError, plural, timeAgo, TRIGGER_LABEL } from "@/lib/format";
 import { requireApp } from "@/lib/session";
 
@@ -135,6 +136,21 @@ export default async function RunsPage({ params }: { params: Promise<{ appId: st
                       <Link href={`/apps/${appId}/runs/${b.batchId}`} className="font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:underline">
                         {TRIGGER_LABEL[b.trigger]}
                       </Link>
+                      {/* A run of one test says which, and with which wallet when it isn't our own: many of these follow one another. */}
+                      {b.only && (
+                        <span className="flex min-w-0 items-start gap-2 text-sm text-muted-foreground sm:items-center">
+                          {/* A phone has no room for the name in one line beside the rest, so there it takes two. */}
+                          <span className="line-clamp-2 sm:line-clamp-1" title={b.only.name}>
+                            {b.only.name}
+                          </span>
+                          {b.only.wallet !== DEFAULT_WALLET && (
+                            <span className="mt-0.5 flex shrink-0 items-center gap-1.5 text-xs sm:mt-0" title={WALLET_NAME[b.only.wallet]}>
+                              <WalletIcon wallet={b.only.wallet} className="size-3.5" />
+                              <span className="sr-only sm:not-sr-only">{WALLET_NAME[b.only.wallet]}</span>
+                            </span>
+                          )}
+                        </span>
+                      )}
                       {/* A batch against another deploy (a preview, staging) says which. */}
                       {b.url && (
                         <span className="truncate text-sm text-muted-foreground" title={b.url}>
