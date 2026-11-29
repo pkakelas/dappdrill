@@ -10,6 +10,21 @@ export function unpaid(r: WalletRequest, wallet: string): string | undefined {
   return `The test wallet ${wallet} ${NO_FUNDS} ${chainName(r.chainId)} to pay for this transaction. Send it some, or give a key that funds the test accounts, and run again.`;
 }
 
+/** How a node says a transaction's fee is below what the block asks: geth and its kin, in both their wordings. */
+const FEE_TOO_LOW = /max fee per gas less than block base fee|fee cap less than block base fee|transaction underpriced/i;
+
+/**
+ * Why the chain took no transaction for a request, when the wallet's own fee is why: the app named no fee, and
+ * the one the wallet set was below what the block asked. The recording did what it should, so there is nothing
+ * to repair.
+ */
+export function underpriced(r: WalletRequest): string | undefined {
+  if (r.method !== "eth_sendTransaction" || !FEE_TOO_LOW.test(r.error ?? "")) return undefined;
+  const tx = (Array.isArray(r.params) ? r.params[0] : undefined) as { maxFeePerGas?: unknown; gasPrice?: unknown } | undefined;
+  if (tx?.maxFeePerGas != null || tx?.gasPrice != null) return undefined;
+  return `${chainName(r.chainId)} refused the transaction: the fee the wallet set for it was below what the block asked, so nothing was sent. A later run can go through. The chain said: ${r.error}`;
+}
+
 /** EIP-1193 / MetaMask error codes with MetaMask's wording. */
 export const WalletErrors = {
   userRejected: () => new JsonRpcError(4001, "User rejected the request."),
