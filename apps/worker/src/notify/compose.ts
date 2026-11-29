@@ -102,7 +102,7 @@ export function slackPayload(alert: Alert): unknown {
     blocks: [
       { type: "section", text: { type: "mrkdwn", text: `*${esc(alert.title)}*` } },
       { type: "section", text: { type: "mrkdwn", text: alert.lines.map((l) => `• ${esc(l)}`).join("\n") } },
-      { type: "section", text: { type: "mrkdwn", text: `<${alert.link}|Open the tests>` } },
+      { type: "section", text: { type: "mrkdwn", text: `<${alert.link}|Open the run>` } },
     ],
   };
 }

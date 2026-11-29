@@ -1,5 +1,5 @@
-import { and, desc, eq, inArray, lt, notInArray } from "drizzle-orm";
-import { decrypt, integrations, member, signingAlerts, testRuns, tests, user, type Db } from "@dappdrill/db";
+import { and, desc, eq, inArray, lt, ne } from "drizzle-orm";
+import { decrypt, integrations, member, onOwnUrl, signingAlerts, testRuns, tests, user, type Db } from "@dappdrill/db";
 import { config } from "../config.js";
 import { errorMessage, logger } from "../log.js";
 import type { AppRow } from "../target.js";
@@ -9,18 +9,18 @@ import { composeAlert, newDangerous, type Alert, type Regression } from "./compo
 const log = logger("notify");
 
 /**
- * After a batch: tell the organization about tests that failed now and passed the time before,
- * and about Dangerous signatures it hasn't heard about yet, whatever the test's own status.
- * `url` is another deploy the batch ran against (a preview, staging): there the point is to catch
- * a bad deploy before it ships, so every failed test is told, not only the regressions.
+ * After a batch: tell the organization about tests that failed now and passed the time before on
+ * the app's own URL, and about Dangerous signatures it hasn't heard about yet, whatever the test's
+ * own status. `url` is another deploy the batch ran against (a preview, staging): there the point is
+ * to catch a bad deploy before it ships, so every failed test is told, not only the regressions.
  */
-export async function notifyBatch(db: Db, app: AppRow, runIds: string[], url?: string): Promise<Alert | null> {
-  if (runIds.length === 0) return null;
+export async function notifyBatch(db: Db, app: AppRow, batchId: string, url?: string): Promise<Alert | null> {
   const results = await db
     .select({ testId: testRuns.testId, status: testRuns.status, createdAt: testRuns.createdAt, result: testRuns.result, testName: tests.name })
     .from(testRuns)
     .innerJoin(tests, eq(tests.id, testRuns.testId))
-    .where(inArray(testRuns.id, runIds));
+    .where(eq(testRuns.batchId, batchId));
+  if (results.length === 0) return null;
 
   const against = url ? hostOf(url) : undefined;
   const regressions: Regression[] = [];
@@ -32,7 +32,7 @@ export async function notifyBatch(db: Db, app: AppRow, runIds: string[], url?: s
     const [previous] = await db
       .select({ status: testRuns.status })
       .from(testRuns)
-      .where(and(eq(testRuns.testId, run.testId), notInArray(testRuns.id, runIds), lt(testRuns.createdAt, run.createdAt), inArray(testRuns.status, ["passed", "failed"])))
+      .where(and(eq(testRuns.testId, run.testId), ne(testRuns.batchId, batchId), onOwnUrl, lt(testRuns.createdAt, run.createdAt), inArray(testRuns.status, ["passed", "failed"])))
       .orderBy(desc(testRuns.createdAt))
       .limit(1);
     if (previous?.status === "passed") regressions.push({ testName: run.testName, failure: run.result?.reason });
@@ -44,7 +44,7 @@ export async function notifyBatch(db: Db, app: AppRow, runIds: string[], url?: s
     new Set(told.map((t) => t.key)),
   );
 
-  const alert = composeAlert({ appName: app.name, regressions, dangerous, link: `${config.appUrl}/apps/${app.id}`, against });
+  const alert = composeAlert({ appName: app.name, regressions, dangerous, link: `${config.appUrl}/apps/${app.id}/runs/${batchId}`, against });
   if (!alert) return null;
 
   let delivered = false;

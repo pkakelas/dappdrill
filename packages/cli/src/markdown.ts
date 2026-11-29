@@ -2,8 +2,8 @@ import type { TestResult } from "@dappdrill/core";
 import type { TestsFile } from "./files.js";
 import { dangerous, distinctReviews, reviewLine, reviewsLine, summaryText, whyNot } from "./outcomes.js";
 
-/** A short summary for a PR comment or a CI job summary: problems first, passes folded away. `asked` is the tests the run was for. */
-export function renderMarkdown(file: TestsFile, results: TestResult[], asked: string[]): string {
+/** A short summary for a PR comment or a CI job summary: problems first, passes folded away. `asked` is the tests the run was for, `url` where it ran: the file's own URL, or the one `--url` gave. */
+export function renderMarkdown(file: TestsFile, results: TestResult[], asked: string[], url = file.url): string {
   const byId = new Map(results.map((r) => [r.testId, r]));
   const tests = file.tests.filter((t) => asked.includes(t.id));
   const ran = tests.flatMap((t) => (byId.has(t.id) ? [{ label: t.name, r: byId.get(t.id)! }] : []));
@@ -19,7 +19,7 @@ export function renderMarkdown(file: TestsFile, results: TestResult[], asked: st
   ];
   const clean = ran.length > 0 && notRun.length === 0 && passed.length === ran.length && ran.every(({ r }) => r.signingReviews.every((s) => s.verdict === "consistent"));
   const headline = ran.length === 0 ? "No tests ran" : clean ? (passed.length === 1 ? "The test passed" : `All ${passed.length} tests passed`) : summaryText(results, tests.length);
-  const lines = [`**${headline}** on ${file.url}`, ""];
+  const lines = [`**${headline}** on ${url}`, ""];
   lines.push(...problems);
   if (problems.length) lines.push("");
 

@@ -71,6 +71,12 @@ export const DrillTarget = z.object({
    * rule, Vercel's x-vercel-protection-bypass).
    */
   headers: z.record(z.string(), z.string()).default({}),
+  /**
+   * Where `headers` go: the app's site, or only the host of `url`. The second is for a run against another
+   * deploy of the app (a preview, staging), whose host may sit on a domain it shares with strangers
+   * (every preview on vercel.app).
+   */
+  headersTo: z.enum(["site", "host"]).default("site"),
   /** localStorage entries set on the app's own origin before its code runs: a test mode or feature flag the app reads at startup. */
   storage: z.record(z.string(), z.string()).default({}),
   /** Requests answered with a fixed body instead of the network: a version check, a flags file, a backend the tests shouldn't depend on. */

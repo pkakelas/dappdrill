@@ -16,14 +16,17 @@ export async function loadApp(db: Db, appId: string): Promise<AppRow> {
  *
  * - "look": the configured chains (empty = detect), plus chains the app asked the wallet for last time.
  * - "tests": the configured chains with those, or the last look's chains when none are configured.
+ *
+ * `url` is another deploy of the app to open instead of its own URL (a preview, staging). The owner's
+ * access headers then go to that host alone: its domain may be one it shares with strangers.
  */
-export async function buildTarget(db: Db, app: AppRow, use: "look" | "tests"): Promise<DrillTarget> {
+export async function buildTarget(db: Db, app: AppRow, use: "look" | "tests", url?: string): Promise<DrillTarget> {
   const [wallets] = await db.select().from(testWallets).where(eq(testWallets.organizationId, app.organizationId));
   const { settings } = app;
   const configured = settings.chains ?? [];
   const asked = app.chains.filter((c) => c.fromApp);
   return DrillTarget.parse({
-    url: app.url,
+    url: url ?? app.url,
     chains: use === "look" ? configured : configured.length ? [...configured, ...asked.filter((a) => !configured.some((c) => c.id === a.id))] : app.chains,
     learnedChains: use === "look" ? asked : [],
     wallets: settings.wallets?.length ? settings.wallets : undefined,
@@ -33,6 +36,7 @@ export async function buildTarget(db: Db, app: AppRow, use: "look" | "tests"): P
     fund: settings.fund,
     funding: settings.funding || undefined,
     headers: app.accessHeadersEnc ? JSON.parse(decrypt(app.accessHeadersEnc)) : undefined,
+    headersTo: url ? "host" : "site",
     storage: settings.storage,
     responses: settings.responses,
     inbox:

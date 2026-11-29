@@ -33,11 +33,21 @@ export function onAppSite(url: string, appUrl: string): boolean {
   }
 }
 
-/** Adds the target's headers to requests for the app's own site only. */
-export async function installAccessHeaders(context: BrowserContext, appUrl: string, headers: Record<string, string>): Promise<void> {
+/** True when `url` is on the very host (and port) the run opens, the narrowest place the owner's headers can go. */
+export function onAppHost(url: string, appUrl: string): boolean {
+  try {
+    return new URL(url).host === new URL(appUrl).host;
+  } catch {
+    return false;
+  }
+}
+
+/** Adds the target's headers to requests for the app's own site only, or with `to: "host"` for the host of `appUrl` alone. */
+export async function installAccessHeaders(context: BrowserContext, appUrl: string, headers: Record<string, string>, to: "site" | "host" = "site"): Promise<void> {
   if (Object.keys(headers).length === 0) return;
+  const takes = to === "host" ? onAppHost : onAppSite;
   await context.route(
-    (url) => onAppSite(url.href, appUrl),
+    (url) => takes(url.href, appUrl),
     // .catch: the browser may have closed meanwhile, and an error left here ends the process.
     (route) => route.fallback({ headers: { ...route.request().headers(), ...headers } }).catch(() => {}),
   );

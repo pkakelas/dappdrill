@@ -20,8 +20,8 @@ async function ownTest(testId: string) {
   return t;
 }
 
-/** Queues a run of the tests. `url` runs them against another deploy of the app instead of its own URL. */
-async function run(appId: string, testIds: string[], trigger: Trigger = "manual", url?: string) {
+/** Queues a run of the tests and returns its batch, when there was anything to queue. `url` runs them against another deploy of the app instead of its own URL. */
+async function run(appId: string, testIds: string[], trigger: Trigger = "manual", url?: string): Promise<string | undefined> {
   // A test already queued or running isn't queued twice.
   const busy = testIds.length
     ? await db()
@@ -32,6 +32,7 @@ async function run(appId: string, testIds: string[], trigger: Trigger = "manual"
   const ids = testIds.filter((id) => !busy.some((b) => b.id === id));
   const batchId = await queueRuns(db(), appId, ids, trigger, url);
   if (batchId) await enqueue("tests.run", { batchId });
+  return batchId;
 }
 
 const allIds = async (appId: string) => (await db().select({ id: tests.id }).from(tests).where(eq(tests.appId, appId))).map((t) => t.id);
@@ -65,14 +66,20 @@ const DeployUrl = z
   .max(2000)
   .pipe(z.url({ protocol: /^https?$/, error: "Give the deploy's address, starting with http:// or https://." }));
 
-/** Runs every test, or the ones named, against another deploy of the app (a preview, staging) with the app's own tests and what they recorded. */
+/**
+ * Runs every test, or the ones named, against another deploy of the app (a preview, staging) with the app's own
+ * tests and what they recorded. Such a run doesn't change how the tests stand, so it opens on its own page.
+ * The app's own URL given here is a plain run.
+ */
 export async function runAgainstUrlAction(appId: string, url: string, testIds?: string[]): Promise<{ error?: string }> {
-  await requireApp(appId);
+  const { app } = await requireApp(appId);
   const parsed = DeployUrl.safeParse(url);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const elsewhere = new URL(parsed.data).href === new URL(app.url).href ? undefined : parsed.data;
   const all = await allIds(appId);
-  await run(appId, testIds ? all.filter((id) => testIds.includes(id)) : all, "manual", parsed.data);
+  const batchId = await run(appId, testIds ? all.filter((id) => testIds.includes(id)) : all, "manual", elsewhere);
   refresh(appId);
+  if (batchId && elsewhere) redirect(`/apps/${appId}/runs/${batchId}`);
   return {};
 }
 

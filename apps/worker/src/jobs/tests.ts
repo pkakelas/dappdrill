@@ -69,6 +69,8 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
   };
 
   const done = new Map<string, TestResult>();
+  /** Results on their way to their rows. The engine doesn't wait for them, and what follows the run reads the rows. */
+  const saving: Promise<unknown>[] = [];
   // A batch may run against another deploy of the app (a preview, staging) instead of its own URL.
   const url = runs[0]!.url ?? undefined;
   let broke: string | undefined;
@@ -77,7 +79,7 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
     const suite = appSuite(app, (await appTests(db, app.id)).filter((t) => runOf.has(t.id)));
     byId = new Map(suite.tests.map((t) => [t.id, t]));
     log.info(`started: ${suite.tests.length} tests on ${url ?? app.url}`);
-    await engine.runSuite({ target: { ...(await buildTarget(db, app, "tests")), ...(url ? { url } : {}) }, suite, artifactsDir: dir, signal }, sink, {
+    await engine.runSuite({ target: await buildTarget(db, app, "tests", url), suite, artifactsDir: dir, signal }, sink, {
       onStart: (testId) => {
         // A test that failed starts a second time: its lines begin again.
         const before = running.get(testId);
@@ -91,13 +93,17 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
         now.steps[index] = line;
         progress(testId, { result: soFar({ testId, steps: now.steps }) });
       },
-      onTest: async (result) => {
+      onTest: (result) => {
         done.set(result.testId, result);
         const was = running.get(result.testId);
         running.delete(result.testId);
-        await was?.frame.flush();
-        await setRun(result.testId, { status: result.outcome, result, finishedAt: new Date() });
-        log.info(`${byId.get(result.testId)!.name}: ${result.outcome}${result.repairable ? ", needs repairing" : ""}`);
+        saving.push(
+          (async () => {
+            await was?.frame.flush();
+            await setRun(result.testId, { status: result.outcome, result, finishedAt: new Date() });
+            log.info(`${byId.get(result.testId)!.name}: ${result.outcome}${result.repairable ? ", needs repairing" : ""}`);
+          })().catch((e) => log.warn(`could not save a result: ${errorMessage(e)}`)),
+        );
       },
     });
   } catch (e) {
@@ -108,10 +114,11 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
   } finally {
     stop.end();
   }
+  await Promise.all(saving);
   await Promise.all([...running.values()].map((r) => r.frame.flush()));
   await finishLeftovers(db, [...runOf.values()].filter((r) => !done.has(r.testId)), broke);
 
-  await notifyBatch(db, app, [...runOf.values()].map((r) => r.id), url).catch((e) => log.warn(`notifications failed: ${errorMessage(e)}`));
+  await notifyBatch(db, app, batchId, url).catch((e) => log.warn(`notifications failed: ${errorMessage(e)}`));
   // A batch against another deploy says nothing about the app's own tests: nothing is repaired for it.
   return url ? [] : [...done.values()];
 }

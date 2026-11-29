@@ -1,7 +1,7 @@
 import path from "node:path";
 import { and, desc, eq, inArray, ne } from "drizzle-orm";
 import { noteDone, sentence, type Action, type DrillEventSink, type Test, type TestResult } from "@dappdrill/core";
-import { appTests, makes, queueRepair, queueRuns, repairAsk, testOf, testRuns, tests, touched, updateApp, type Db, type RepairState } from "@dappdrill/db";
+import { appTests, makes, onOwnUrl, queueRepair, queueRuns, repairAsk, testOf, testRuns, tests, touched, updateApp, type Db, type RepairState } from "@dappdrill/db";
 import type { Engine } from "@dappdrill/engine/fake";
 import type { PgBoss } from "pg-boss";
 import { artifactsDir } from "../artifacts.js";
@@ -18,8 +18,8 @@ type Part = { startPath: string; steps: Action[] };
 
 /**
  * After a run: one repair for the tests that came back needing it. A test whose result before this
- * one needed repairing too, and that nobody has edited since, was tried already: it is left for a
- * person to start, so a run every day doesn't pay for the same repair every day.
+ * one (on the app's own URL) needed repairing too, and that nobody has edited since, was tried already:
+ * it is left for a person to start, so a run every day doesn't pay for the same repair every day.
  */
 export async function repairAfter(db: Db, boss: PgBoss, appId: string, batchId: string, results: TestResult[]): Promise<void> {
   const stopped = results.filter((r) => r.repairable);
@@ -28,7 +28,7 @@ export async function repairAfter(db: Db, boss: PgBoss, appId: string, batchId: 
   const before = await db
     .selectDistinctOn([testRuns.testId], { testId: testRuns.testId, result: testRuns.result, at: testRuns.createdAt })
     .from(testRuns)
-    .where(and(inArray(testRuns.testId, ids), ne(testRuns.batchId, batchId), inArray(testRuns.status, ["passed", "failed", "unverified"])))
+    .where(and(inArray(testRuns.testId, ids), ne(testRuns.batchId, batchId), onOwnUrl, inArray(testRuns.status, ["passed", "failed", "unverified"])))
     .orderBy(testRuns.testId, desc(testRuns.createdAt));
   const edited = await db.select({ testId: tests.id, at: tests.updatedAt }).from(tests).where(inArray(tests.id, ids));
   const id = await queueRepair(db, appId, repairAsk(newlyStopped(stopped, before, edited)), { afterBatch: batchId });

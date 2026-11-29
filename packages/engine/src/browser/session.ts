@@ -193,7 +193,7 @@ class Session implements EngineSession {
       this.touch();
     });
     // Routes registered later run first: fixed responses, then access headers.
-    await installAccessHeaders(context, this.target.url, this.target.headers ?? {});
+    await installAccessHeaders(context, this.target.url, this.target.headers ?? {}, this.target.headersTo);
     await installResponses(context, this.target.responses ?? []);
     this.traffic.install(context);
     await this.said.install(context);

@@ -2,7 +2,7 @@
  * Test operations shared by the web app and the worker.
  * Anything that needs a job returns ids; the caller sends the job.
  */
-import { and, asc, count, desc, eq, gte, inArray, lte, max, min, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
 import { newId, Suite, Test, type Fault, type LineResult, type Verdict } from "@dappdrill/core";
 import type { Db } from "./client.js";
 import { apps, makes, testRuns, tests, type RepairState, type RunStatus, type Trigger } from "./schema/app.js";
@@ -66,14 +66,20 @@ export async function addTest(db: Db, appId: string, test: Test, faults: Fault[]
 
 const FINISHED: RunStatus[] = ["passed", "failed", "unverified"];
 
-/** The latest result of each test, whatever its status. */
+/**
+ * A run on the app's own URL. How a test stands reads from these alone: a run against another deploy
+ * (a preview, staging) says how that deploy did, and is kept with its batch.
+ */
+export const onOwnUrl = isNull(testRuns.url);
+
+/** The latest run of each test on the app's own URL, whatever its status, or a run going now wherever it is against. */
 export async function latestRuns(db: Db, testIds: string[]): Promise<Map<string, TestRunRow>> {
-  return newestRuns(db, testIds);
+  return newestRuns(db, testIds, or(onOwnUrl, inArray(testRuns.status, ["queued", "running"])));
 }
 
-/** The latest finished result of each test: what its status reads from. A queued or stopped run doesn't replace it. */
+/** The latest finished result of each test on the app's own URL: what its status reads from. A queued or stopped run doesn't replace it. */
 export async function settledRuns(db: Db, testIds: string[]): Promise<Map<string, TestRunRow>> {
-  return newestRuns(db, testIds, inArray(testRuns.status, FINISHED));
+  return newestRuns(db, testIds, and(onOwnUrl, inArray(testRuns.status, FINISHED)));
 }
 
 async function newestRuns(db: Db, testIds: string[], extra?: SQL): Promise<Map<string, TestRunRow>> {
@@ -86,13 +92,13 @@ async function newestRuns(db: Db, testIds: string[], extra?: SQL): Promise<Map<s
   return new Map(rows.map((r) => [r.testId, r]));
 }
 
-/** How each test's latest finished runs went, newest first, up to `n` a test. */
+/** How each test's latest finished runs on the app's own URL went, newest first, up to `n` a test. */
 export async function recentOutcomes(db: Db, testIds: string[], n = 10): Promise<Map<string, RunStatus[]>> {
   if (testIds.length === 0) return new Map();
   const ranked = db
     .select({ testId: testRuns.testId, status: testRuns.status, nth: sql<number>`row_number() over (partition by ${testRuns.testId} order by ${testRuns.createdAt} desc)`.as("nth") })
     .from(testRuns)
-    .where(and(inArray(testRuns.testId, testIds), inArray(testRuns.status, FINISHED)))
+    .where(and(inArray(testRuns.testId, testIds), onOwnUrl, inArray(testRuns.status, FINISHED)))
     .as("ranked");
   const rows = await db.select().from(ranked).where(lte(ranked.nth, n)).orderBy(ranked.testId, ranked.nth);
   const by = new Map<string, RunStatus[]>();

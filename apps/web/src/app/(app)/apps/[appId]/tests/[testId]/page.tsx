@@ -1,6 +1,6 @@
 import { formatDuration, fundsFor, fundText, sentence, type LineResult } from "@dappdrill/core";
-import { accountOf, db, isRepair, makes, testOf, testRuns, tests, type TestRunRow } from "@dappdrill/db";
-import { and, desc, eq } from "drizzle-orm";
+import { accountOf, db, isRepair, makes, onOwnUrl, testOf, testRuns, tests, type TestRunRow } from "@dappdrill/db";
+import { and, desc, eq, isNotNull, type SQL } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -17,7 +17,7 @@ import { viewLines } from "@/components/tests/view-lines";
 import { cx } from "@/components/ui";
 import { buttonVariants } from "@/components/ui/button";
 import { artifactUrl } from "@/lib/artifacts";
-import { timeAgo } from "@/lib/format";
+import { hostFromUrl, timeAgo } from "@/lib/format";
 import { unwritten } from "@/lib/lines";
 import { requireApp } from "@/lib/session";
 import { startChoices } from "@/lib/starts";
@@ -59,8 +59,13 @@ export default async function TestPage({ params, searchParams }: { params: Promi
   const { appId, testId } = await params;
   const { run: runParam, edit } = await searchParams;
   const { test, app } = await load(appId, testId);
-  const [history, [repair]] = await Promise.all([
-    db().select().from(testRuns).where(eq(testRuns.testId, test.id)).orderBy(desc(testRuns.createdAt)).limit(15),
+  const newest = (which: SQL | undefined, n: number) => db().select().from(testRuns).where(and(eq(testRuns.testId, test.id), which)).orderBy(desc(testRuns.createdAt)).limit(n);
+  const [history, [elsewhere], [picked], [repair]] = await Promise.all([
+    // How the test stands, and its row of results, read the runs on the app's own URL.
+    newest(onOwnUrl, 15),
+    // The newest run against another deploy (a preview, staging). Its result is kept with its run, and opened from there.
+    newest(isNotNull(testRuns.url), 1),
+    runParam ? newest(eq(testRuns.id, runParam), 1) : [],
     db()
       .select()
       .from(makes)
@@ -70,11 +75,14 @@ export default async function TestPage({ params, searchParams }: { params: Promi
   ]);
 
   const spec = testOf(test);
-  const latest = history[0];
+  // A run against another deploy counts here until a run on the app's own URL comes after it: followed while it is on, said in a line once it ended.
+  const since = elsewhere && (!history[0] || elsewhere.createdAt > history[0].createdAt) ? elsewhere : undefined;
+  const on = since?.status === "queued" || since?.status === "running";
+  const latest = since && on ? since : history[0];
+  const ended = since && !on && !runParam ? since : undefined;
   // The status reads from the latest finished result; a queued, running or stopped run shows beside it.
   const settled = history.find((r) => SETTLED.has(r.status));
   const state = readTest(latest, settled);
-  const picked = runParam ? history.find((r) => r.id === runParam) : undefined;
   // While a run is on, the page follows it; otherwise it shows the last result.
   const run = picked ?? (state.active ? latest : (settled ?? latest));
   const viewingOld = picked && picked.id !== latest?.id && picked.id !== settled?.id;
@@ -237,6 +245,20 @@ export default async function TestPage({ params, searchParams }: { params: Promi
               </StatusNote>
             )}
 
+            {ended && (
+              <StatusNote
+                action={
+                  <Link href={`${here}?run=${ended.id}`} className={buttonVariants({ variant: "outline", size: "sm" })}>
+                    See that result
+                  </Link>
+                }
+              >
+                <p className="text-muted-foreground">
+                  Its latest run was against {hostFromUrl(ended.url!)}, {timeAgo(ended.createdAt)}: {lower(ended)}. That doesn&apos;t change how the test stands.
+                </p>
+              </StatusNote>
+            )}
+
             {viewingOld && run && (
               <StatusNote
                 action={
@@ -252,15 +274,23 @@ export default async function TestPage({ params, searchParams }: { params: Promi
                 }
               >
                 <p className="text-muted-foreground">
-                  Showing the result from {timeAgo(run.createdAt)} below: {lower(run)}.
+                  Showing the result from {timeAgo(run.createdAt)}
+                  {run.url && ` against ${hostFromUrl(run.url)}`} below: {lower(run)}.
                 </p>
+                {run.url && <p className="text-muted-foreground">A run against another deploy doesn&apos;t change how the test stands.</p>}
+              </StatusNote>
+            )}
+
+            {run?.url && !viewingOld && (
+              <StatusNote>
+                <p className="text-muted-foreground">This run is against {hostFromUrl(run.url)}. It doesn&apos;t change how the test stands.</p>
               </StatusNote>
             )}
           </TestStatus>
 
           <TestRunView
             key={run?.id}
-            appUrl={app.url}
+            appUrl={run?.url ?? app.url}
             startPath={test.startPath}
             lines={lines}
             reset={accountOf(app) === "kept" ? around("r", app.suite.reset?.steps ?? [], result?.reset, url) : undefined}

@@ -94,6 +94,12 @@ describe("renderMarkdown", () => {
     expect(renderMarkdown(file, all.map((id) => result(id, "passed")), all)).toContain("**All 3 tests passed**");
   });
 
+  it("names the URL the run was on, not the one in the tests file", () => {
+    const md = renderMarkdown(file, [result("a", "passed")], ["a"], "https://harbor-git-fix.vercel.app");
+    expect(md).toContain("**The test passed** on https://harbor-git-fix.vercel.app");
+    expect(md).not.toContain("https://app.example");
+  });
+
   it("never reads as all passed with a Dangerous signature", () => {
     const md = renderMarkdown(file, [result("a", "passed", ["dangerous"])], ["a"]);
     expect(md).not.toContain("test passed**");

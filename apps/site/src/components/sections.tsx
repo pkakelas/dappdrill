@@ -113,8 +113,6 @@ export function Ci() {
               <span className="text-ink/45">{"  with:"}</span>
               {"\n"}
               <span className="text-ink/45">{"    url:"}</span> {"${{ steps.preview.outputs.url }}"}
-              {"\n"}
-              <span className="text-ink/45">{"    unhappy:"}</span> {'"true"'}
             </pre>
           </div>
         </div>

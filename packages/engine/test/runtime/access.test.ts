@@ -8,7 +8,7 @@ import { DrillTarget } from "@dappdrill/core";
 import type { ChainController } from "../../src/types.js";
 import { startChains } from "../../src/chain/controller.js";
 import { createSession } from "../../src/browser/session.js";
-import { detectBotCheck, onAppSite, siteOf } from "../../src/browser/access.js";
+import { detectBotCheck, onAppHost, onAppSite, siteOf } from "../../src/browser/access.js";
 import { ACCOUNTS, CHAIN_ID, startFixture, type Fixture } from "./fixture.js";
 
 describe("siteOf / onAppSite", () => {
@@ -22,6 +22,15 @@ describe("siteOf / onAppSite", () => {
     expect(onAppSite("https://aave.com/", "https://app.aave.com/")).toBe(true);
     expect(onAppSite("https://eth-mainnet.g.alchemy.com/v2/x", "https://app.aave.com/")).toBe(false);
     expect(onAppSite("https://notaave.com/", "https://app.aave.com/")).toBe(false);
+  });
+
+  it("scopes to one host for a run against another deploy", () => {
+    const preview = "https://harbor-git-fix.vercel.app/vault";
+    expect(onAppHost("https://harbor-git-fix.vercel.app/api/data", preview)).toBe(true);
+    expect(onAppHost("https://someone-else.vercel.app/", preview)).toBe(false);
+    expect(onAppHost("https://vercel.app/", preview)).toBe(false);
+    expect(onAppHost("http://localhost:8545/", "http://localhost:5173/")).toBe(false);
+    expect(onAppHost("https://app.aave.com:443/x", "https://app.aave.com/")).toBe(true);
   });
 });
 
@@ -76,6 +85,25 @@ describe("access headers", () => {
     expect(by("tracker.localhost")).not.toHaveLength(0);
     expect(by("tracker.localhost")[0]?.headers["x-bypass"]).toBeUndefined();
     expect(by("app.myapp.localhost")[0]?.headers["user-agent"]).toContain("DappDrill/1.0 (+https://dappdrill.com/bot)");
+  }, 60_000);
+
+  it("sends it to the deploy's own host alone on a run against another deploy", async () => {
+    seen.length = 0;
+    const url = `http://app.myapp.localhost:${port}/`;
+    const target = DrillTarget.parse({ url, chains: [{ id: CHAIN_ID, rpcUrl: fx.rpcUrl }], accounts: ACCOUNTS, headers: { "x-bypass": "s3cret" }, headersTo: "host" });
+    const artifactsDir = await mkdtemp(path.join(os.tmpdir(), "dappdrill-access-"));
+    const session = await createSession(target, chains, { artifactsDir, sink: () => {}, video: false, trace: false, frameIntervalMs: 0 });
+    try {
+      await session.page.goto(url);
+      await session.page.waitForFunction(() => document.title === "loaded");
+    } finally {
+      await session.close();
+    }
+    const by = (host: string) => seen.filter((s) => s.host === host);
+    expect(by("app.myapp.localhost")[0]?.headers["x-bypass"]).toBe("s3cret");
+    expect(by("api.myapp.localhost")).not.toHaveLength(0);
+    expect(by("api.myapp.localhost").every((s) => s.headers["x-bypass"] === undefined)).toBe(true);
+    expect(by("tracker.localhost").every((s) => s.headers["x-bypass"] === undefined)).toBe(true);
   }, 60_000);
 });
 

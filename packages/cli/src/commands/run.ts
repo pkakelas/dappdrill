@@ -54,7 +54,7 @@ export async function runTests(file: TestsFile, target: DrillTarget, flags: RunF
 
   const asked = picked.map((t) => t.id);
   await writeJson(join(out, "results.json"), results);
-  await writeText(join(out, "summary.md"), renderMarkdown(file, results, asked));
+  await writeText(join(out, "summary.md"), renderMarkdown(file, results, asked, target.url));
   if (flags.junit) await writeText(flags.junit, renderJunit(file, results));
 
   const code = exitCode(results, asked.length);
