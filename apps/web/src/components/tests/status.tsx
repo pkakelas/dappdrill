@@ -111,9 +111,14 @@ export function StateMark({ state, label, size = "sm", className }: { state: Tes
 export const LINE_STATE: Record<LineStatus, TestState> = { pass: "passed", fail: "failed", unsure: "unverified", skipped: "never" };
 export const LINE_LABEL: Record<LineStatus, string> = { pass: "Passed", fail: "Failed", unsure: "Couldn't tell", skipped: "Not reached" };
 
-/** A run's reason in a few words for one line: the line it went wrong at, or what happened when it wasn't a line. What a line found is on the test page. */
+/**
+ * A run's reason in a few words for one line. A failure names the line it failed at: what that line found is on
+ * the test page. A run that couldn't be verified says why instead, since the line it stopped at is rarely the
+ * cause (a fee the chain refused, a page that isn't as recorded). The line is in quotes and may quote a button itself.
+ */
 export function shortReason(reason: string, failed: boolean): string {
-  const at = /^“([^”]+)”: /.exec(reason);
-  if (at) return `${failed ? "Failed at" : "Couldn't verify"} “${at[1]}”`;
-  return reason;
+  const at = /^“(.+?)”: (.+)/s.exec(reason);
+  if (!at) return reason;
+  if (failed) return `Failed at “${at[1]}”`;
+  return at[2]!.replace(/\s*The chain said: [\s\S]*$/, "");
 }

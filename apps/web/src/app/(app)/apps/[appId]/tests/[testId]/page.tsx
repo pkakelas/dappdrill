@@ -1,22 +1,29 @@
-import { formatDuration, fundsFor, fundText, sentence, type LineResult } from "@dappdrill/core";
-import { accountOf, db, isRepair, makes, onOwnUrl, testOf, testRuns, tests, type TestRunRow } from "@dappdrill/db";
-import { and, desc, eq, isNotNull, type SQL } from "drizzle-orm";
+import { DEFAULT_WALLET, formatDuration, fundsFor, fundText, sentence, startOf, WALLET_NAME, WalletId, type LineResult } from "@dappdrill/core";
+import { accountOf, db, isRepair, latestRuns, makes, onOwnUrl, rowWallet, settledRuns, testOf, testRuns, tests, type TestRow, type TestRunRow } from "@dappdrill/db";
+import { and, desc, eq, isNotNull, or, type SQL } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { CopyButton } from "@/components/copy-button";
 import { TestEditor } from "@/components/tests/lines-editor";
 import { RepairButton } from "@/components/tests/repair-button";
 import { SigningReviews } from "@/components/tests/run-details";
 import { readLabel, readTest, STATE_LABEL, shortReason } from "@/components/tests/status";
 import { TestActions } from "@/components/tests/test-actions";
+import { standsAs } from "@/components/tests/test-item";
 import { TestRunView, type Around } from "@/components/tests/test-run-view";
 import { Results, StatusNote, TestStatus, type StatusWord } from "@/components/tests/test-status";
 import { viewLines } from "@/components/tests/view-lines";
+import { walletsLeft } from "@/lib/wallets";
+import { WalletSwitcher, type WalletTest } from "@/components/tests/wallet-switcher";
+import { WalletIcon } from "@/components/web3-icons";
 import { cx } from "@/components/ui";
 import { buttonVariants } from "@/components/ui/button";
 import { artifactUrl } from "@/lib/artifacts";
+import { bugReport } from "@/lib/bug-report";
+import { env } from "@/lib/env";
 import { hostFromUrl, timeAgo } from "@/lib/format";
 import { unwritten } from "@/lib/lines";
 import { requireApp } from "@/lib/session";
@@ -40,6 +47,27 @@ export async function generateMetadata({ params }: { params: Promise<Params> }):
   return { title: (await load(appId, testId)).test.name };
 }
 
+/** The test and its copies, one for each wallet, in the order the wallets are listed, with how each stands. */
+async function family(test: TestRow): Promise<{ rows: TestRow[]; words: Map<string, StatusWord> }> {
+  const root = test.variantOf ?? test.id;
+  const found = await db()
+    .select()
+    .from(tests)
+    .where(and(eq(tests.appId, test.appId), or(eq(tests.id, root), eq(tests.variantOf, root))));
+  const rows = found.sort((a, b) => WalletId.options.indexOf(rowWallet(a)) - WalletId.options.indexOf(rowWallet(b)));
+  const ids = rows.map((t) => t.id);
+  const [latest, settled] = await Promise.all([latestRuns(db(), ids), settledRuns(db(), ids)]);
+  const words = new Map(
+    rows.map((t) => {
+      const read = readTest(latest.get(t.id), settled.get(t.id));
+      const stands = standsAs(t, read, settled.get(t.id));
+      const word: StatusWord = read.active ? { label: readLabel(read), mark: read.mark } : stands === "repair" ? { label: "Needs repair", mark: "repair" } : stands === "bug" ? { label: "Bug found", mark: "failed" } : { label: readLabel(read), mark: read.mark };
+      return [t.id, word];
+    }),
+  );
+  return { rows, words };
+}
+
 const SETTLED = new Set<TestRunRow["status"]>(["passed", "failed", "unverified"]);
 
 /** The reset or the cleanup as the run on screen left it: folded unless a line of it didn't pass. */
@@ -60,7 +88,7 @@ export default async function TestPage({ params, searchParams }: { params: Promi
   const { run: runParam, edit } = await searchParams;
   const { test, app } = await load(appId, testId);
   const newest = (which: SQL | undefined, n: number) => db().select().from(testRuns).where(and(eq(testRuns.testId, test.id), which)).orderBy(desc(testRuns.createdAt)).limit(n);
-  const [history, [elsewhere], [picked], [repair]] = await Promise.all([
+  const [history, [elsewhere], [picked], [repair], kin] = await Promise.all([
     // How the test stands, and its row of results, read the runs on the app's own URL.
     newest(onOwnUrl, 15),
     // The newest run against another deploy (a preview, staging). Its result is kept with its run, and opened from there.
@@ -72,6 +100,7 @@ export default async function TestPage({ params, searchParams }: { params: Promi
       .where(and(eq(makes.appId, appId), isRepair))
       .orderBy(desc(makes.createdAt))
       .limit(1),
+    family(test),
   ]);
 
   const spec = testOf(test);
@@ -125,6 +154,13 @@ export default async function TestPage({ params, searchParams }: { params: Promi
           ? { label: "Bug found", mark: "failed" }
           : { label: `${readLabel(state)}${step}`, mark: state.mark };
   const inRepairs = word.mark === "repair" || repairing;
+
+  const wallet = rowWallet(test);
+  const switcher: WalletTest[] = kin.rows.map((t) => ({ id: t.id, wallet: rowWallet(t), word: t.id === test.id ? word : kin.words.get(t.id)! }));
+  const left = walletsLeft([switcher.map((t) => t.wallet)]);
+  // A test with another wallet than ours is a copy; once its original is deleted it has none.
+  const original = test.variantOf ? kin.rows.find((t) => t.id === test.variantOf) : undefined;
+  const copyOf = wallet === DEFAULT_WALLET && !test.variantOf ? undefined : original ? { id: original.id, name: original.name } : null;
   const meta = settled?.finishedAt && (
     <>
       {inRepairs && !settled.result?.repairable && `last result ${lower(settled)} `}
@@ -138,13 +174,29 @@ export default async function TestPage({ params, searchParams }: { params: Promi
       {state.active && <AutoRefresh every={2000} />}
 
       <header className="flex flex-col gap-5">
-        <Link href={`/apps/${appId}`} className="-ml-1 inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <Link href={wallet === DEFAULT_WALLET ? `/apps/${appId}` : `/apps/${appId}?wallet=${wallet}`} className="-ml-1 inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
           <ChevronLeft className="size-4" aria-hidden="true" />
           Tests
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <h1 className="text-2xl font-semibold tracking-tight text-pretty">{test.name}</h1>
+            {copyOf !== undefined && (
+              <p className="flex items-start gap-1.5 text-sm text-muted-foreground">
+                <WalletIcon wallet={wallet} className="mt-0.5 size-4 shrink-0" />
+                <span className="min-w-0 text-pretty">
+                  Runs with {WALLET_NAME[wallet]}
+                  {copyOf && (
+                    <>
+                      {" · Copy of "}
+                      <Link href={`/apps/${appId}/tests/${copyOf.id}`} className="font-medium text-foreground underline-offset-4 hover:underline">
+                        {copyOf.name}
+                      </Link>
+                    </>
+                  )}
+                </span>
+              </p>
+            )}
             <p className="max-w-3xl text-pretty text-muted-foreground">{test.goal}</p>
             {starts && spec.fund && (
               <p className="text-sm text-muted-foreground">
@@ -156,8 +208,9 @@ export default async function TestPage({ params, searchParams }: { params: Promi
               </p>
             )}
           </div>
-          <TestActions appId={appId} testId={test.id} active={Boolean(state.active)} />
+          <TestActions appId={appId} testId={test.id} active={Boolean(state.active)} left={left} copies={kin.rows.some((t) => t.variantOf === test.id)} original={copyOf} />
         </div>
+        {switcher.length > 1 && <WalletSwitcher appId={appId} testId={test.id} tests={switcher} left={left} />}
       </header>
 
       {editing ? (
@@ -216,7 +269,25 @@ export default async function TestPage({ params, searchParams }: { params: Promi
 
             {/* A failure on the bug the test was kept for is said once, as that bug. */}
             {test.faults.length > 0 && (
-              <StatusNote title={word.label === "Bug found" ? undefined : state.settled === "passed" ? "Kept for a bug it found. It passes now." : "The bug this test was kept for"}>
+              <StatusNote
+                title={word.label === "Bug found" ? undefined : state.settled === "passed" ? "Kept for a bug it found. It passes now." : "The bug this test was kept for"}
+                // Only beside a run that failed on it: the steps copied are that run's, up to where it failed.
+                action={
+                  onBug && (
+                    <CopyButton
+                      label="Copy bug report"
+                      text={bugReport({
+                        test: test.name,
+                        faults: test.faults,
+                        lines,
+                        wallet: WALLET_NAME[wallet],
+                        start: new URL(test.startPath, run?.url ?? app.url).href,
+                        link: `${env.appUrl}${here}${picked ? `?run=${picked.id}` : ""}`,
+                      })}
+                    />
+                  )
+                }
+              >
                 {test.faults.map((f, i) => (
                   <div key={i} className="flex flex-col gap-2">
                     <p className={cx("text-pretty", word.label === "Bug found" ? "text-base font-medium" : "text-muted-foreground")}>{f.what}</p>
@@ -293,7 +364,7 @@ export default async function TestPage({ params, searchParams }: { params: Promi
             appUrl={run?.url ?? app.url}
             startPath={test.startPath}
             lines={lines}
-            reset={accountOf(app) === "kept" ? around("r", app.suite.reset?.steps ?? [], result?.reset, url) : undefined}
+            reset={accountOf(app) === "kept" ? around("r", startOf(app.suite, wallet).reset?.steps ?? [], result?.reset, url) : undefined}
             cleanup={around("c", spec.cleanup, result?.cleanup, url)}
             video={running ? null : url(result?.video)}
             poster={url(result?.steps.findLast((s) => s.screenshot)?.screenshot)}

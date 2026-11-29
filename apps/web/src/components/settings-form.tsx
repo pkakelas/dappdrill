@@ -17,7 +17,8 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { ChainIcon, WALLETS, WalletIcon } from "@/components/web3-icons";
+import { LISTED_AS, ListedAsSelect } from "@/components/listed-as";
+import { ChainIcon, WalletIcon } from "@/components/web3-icons";
 import type { ActionResult } from "@/lib/action-result";
 import { CHAIN_GROUPS, CHAINS } from "@/lib/chains";
 
@@ -31,7 +32,8 @@ export interface SettingsDefaults {
   signing: "allowed" | "setup" | "refused";
   chains: number[];
   otherChains: OtherChain[];
-  wallets: WalletProfileId[];
+  /** The name our wallet goes by in the app. */
+  wallet: WalletProfileId;
   account: AccountChoice;
   fund: FundDefault[];
   /** The address of the saved key that holds funds. */
@@ -94,12 +96,12 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
   const [chains, setChains] = useState(d.chains);
   const [others, setOthers] = useState(() => d.otherChains.map((row, key) => ({ ...row, key })));
   const nextKey = useRef(d.otherChains.length);
-  const [wallets, setWallets] = useState(d.wallets);
+  const [wallet, setWallet] = useState(d.wallet);
   const hints = useHints(d);
 
   // Typing marks the form as edited; the rest is compared, since buttons change it without a change event.
   const [edited, setEdited] = useState(false);
-  const snapshot = JSON.stringify([chains, others.map((o) => o.rpcUrl), wallets, hints.text, hints.funding]);
+  const snapshot = JSON.stringify([chains, others.map((o) => o.rpcUrl), wallet, hints.text, hints.funding]);
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
   const dirty = edited || snapshot !== savedSnapshot;
   const [saved, setSaved] = useState(false);
@@ -152,17 +154,11 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
               </InputGroup>
             </Field>
             <div id="wallets" className="flex flex-col gap-2">
-              <p className="text-sm leading-none font-medium">Wallets</p>
-              <div className="flex flex-wrap gap-2">
-                {WALLETS.map((w) => (
-                  <label key={w.id} className={CHIP}>
-                    <input type="checkbox" name="wallet" value={w.id} checked={wallets.includes(w.id)} onChange={(event) => setWallets(toggle(wallets, w.id, event.target.checked))} className="sr-only" />
-                    <WalletIcon wallet={w.id} />
-                    {w.name}
-                  </label>
-                ))}
-              </div>
-              <p className="text-sm text-muted-foreground">Your app sees these as installed browser wallets.</p>
+              <label htmlFor="listed-as" className="text-sm leading-none font-medium">
+                {LISTED_AS}
+              </label>
+              <ListedAsSelect id="listed-as" value={wallet} onChange={setWallet} />
+              <p className="text-sm text-muted-foreground">Tests with the DappDrill wallet find it in your app&apos;s wallet list under this name.</p>
             </div>
           </div>
 
@@ -176,11 +172,9 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
                       <ChainIcon chain={{ id }} />
                     </span>
                   ))}
-                  {WALLETS.filter((w) => wallets.includes(w.id)).map((w) => (
-                    <span key={w.id} className="flex animate-in duration-300 zoom-in-50">
-                      <WalletIcon wallet={w.id} />
-                    </span>
-                  ))}
+                  <span key={wallet} className="flex animate-in duration-300 zoom-in-50">
+                    <WalletIcon wallet={wallet} />
+                  </span>
                 </>
               }
             >

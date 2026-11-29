@@ -1,5 +1,5 @@
 /**
- * Page-side wallet: an EIP-1193 provider that behaves like MetaMask (or Rabby /
+ * The DappDrill wallet, page side: an EIP-1193 provider that behaves like MetaMask (or Rabby /
  * Coinbase Wallet), announced through EIP-6963. Every request is forwarded to
  * node through a Playwright binding; node answers with a result or an EIP-1193
  * error plus any events to emit afterwards (accountsChanged, chainChanged…).
@@ -8,7 +8,7 @@
  * no imports, no closures over module scope. What it shares with other page scripts is handed to it.
  */
 import type { WalletProfileId } from "@dappdrill/core";
-import { watchClicks } from "./clicks.js";
+import { watchClicks } from "../clicks.js";
 
 export interface InjectedWalletInfo {
   id: WalletProfileId;
@@ -41,7 +41,7 @@ export interface BridgeResponse {
 
 export const BINDING_NAME = "__dappdrillBridge";
 
-export function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: (label: string | undefined) => void) => void): void {
+function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: (label: string | undefined) => void) => void): void {
   const w = window as any;
   if (w.__dappdrill) return;
 
@@ -49,6 +49,7 @@ export function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: 
     metamask: { name: "MetaMask", rdns: "io.metamask", icon: svgIcon("#F6851B", "M") },
     rabby: { name: "Rabby Wallet", rdns: "io.rabby", icon: svgIcon("#8697FF", "R") },
     coinbase: { name: "Coinbase Wallet", rdns: "com.coinbase.wallet", icon: svgIcon("#0052FF", "C") },
+    trust: { name: "Trust Wallet", rdns: "com.trustwallet.app", icon: svgIcon("#0500FF", "T") },
   };
 
   function svgIcon(color: string, letter: string): string {
@@ -201,6 +202,12 @@ export function installDappDrillWallet(cfg: InjectConfig, watchClicks: (report: 
     },
     wallets: providers.map((p) => p.info.id),
   };
+  // What node has the wallet emit comes as an event on the window: a stealth browser evaluates in a world of
+  // its own, which shares the page's events and none of its globals.
+  w.addEventListener(`${cfg.binding}:emit`, (e: CustomEvent<string>) => {
+    const [event, args] = JSON.parse(e.detail);
+    w.__dappdrill.emit(event, args);
+  });
 
   // window.ethereum and the vendor globals wallets also set.
   try {

@@ -13,7 +13,7 @@ or Couldn't verify for a reason that is the app's or the test's, not the wallet 
 
 ## Why
 
-The injected wallet (`packages/engine/src/wallet/inject.ts` + `controller.ts`) imitates MetaMask:
+The injected wallet (`packages/engine/src/wallet/builtin/`: `inject.ts` + `wallet.ts`) imitates MetaMask:
 EIP-1193 provider on `window.ethereum`, EIP-6963 announce as `io.metamask`, and MetaMask's two
 postMessage streams (`metamask-provider`, `metamask-multichain-provider`). It is fast and lets us
 inject faults, but it is our reading of MetaMask. Real MetaMask is the check on it: run the same
@@ -41,9 +41,10 @@ bug in the fake, or a dApp bug only the real extension shows.
 
 ## Proposed shape
 
-1. Launch: a mode in `launch.ts` (say `DAPPDRILL_WALLET=metamask-extension`) that uses
+1. Launch: a mode in `launch.ts` that uses
    `launchPersistentContext` with `--disable-extensions-except` and `--load-extension` on a
    pinned MetaMask build. Chromium only. It must compose with stealth, since Axelar needs both.
+   (Built, and since chosen per test as the wallet `metamask` rather than by an env var: see `wallets.md`.)
 2. Profile cache: onboard once (import keys, add networks pointing at our RPCs), keep the
    profile folder, start each session from a copy. With `account: new` the keys change every
    start, so either import the private key per session or restrict this mode to kept accounts

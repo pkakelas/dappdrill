@@ -3,16 +3,17 @@
  *
  *   pnpm suite <url> <suite.json> [--runs n] [--only text] [--at-once n] [--account new|kept] [--key hex] [--fund chainId[:token]:amount]… [--chain id[=rpc]]… [--target file] [--keep-wallet] [--headed]
  *
- * The account flags and --target are told in dev/target.ts.
+ * The account flags and --target are told in dev/target.ts. Tests of several wallets run a wallet at a time,
+ * each after its own setup; --wallet runs them all with one.
  *
  * Results and artifacts go under .drill/suites/<host>/<time>/, one result-<n>.json per run.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { OUTCOME_LABEL, sentence, Suite, type Action, type Check, type DrillEvent, type LineResult, type SuiteResult } from "@dappdrill/core";
+import { DEFAULT_WALLET, OUTCOME_LABEL, sentence, startOf, Suite, WALLET_NAME, walletOf, type Action, type Check, type DrillEvent, type LineResult, type SuiteResult } from "@dappdrill/core";
 import { runSuite } from "../src/api.js";
-import { fromCwd, loadTarget, outDir, secs, TARGET_FLAGS, TARGET_USAGE } from "./target.js";
+import { fromCwd, loadTarget, outDir, secs, TARGET_FLAGS, TARGET_USAGE, withWallet } from "./target.js";
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
@@ -24,7 +25,7 @@ if (!url || !suiteFile) {
   process.exit(2);
 }
 
-const whole = Suite.parse(JSON.parse(await readFile(fromCwd(suiteFile), "utf8")));
+const whole = withWallet(Suite.parse(JSON.parse(await readFile(fromCwd(suiteFile), "utf8"))), flags);
 const only = flags.only?.toLowerCase();
 const suite: Suite = { ...whole, tests: whole.tests.filter((t) => !only || t.name.toLowerCase().includes(only)) };
 if (!suite.tests.length) throw new Error(only ? `No test named like “${flags.only}”.` : "The suite has no tests yet.");
@@ -45,23 +46,30 @@ function printLine(n: number | string, line: Action | Check, r: LineResult, valu
 const runs: SuiteResult[] = [];
 for (let n = 1; n <= Number(flags.runs ?? 1); n++) {
   console.log(`\nRun ${n}`);
-  if (suite.setup) console.log("Setup");
+  // The setup lines told are those of the wallet whose tests come next.
+  let setup = suite.setup;
   // What went back to the funding key, and what couldn't.
   const sink = (e: DrillEvent) => {
     if (e.type === "log" && (e.level !== "info" || e.message.startsWith("Sent back"))) console.log(`  ${e.message}`);
   };
   const result = await runSuite({ target, suite, artifactsDir: path.join(out, `run-${n}`), headless: !flags.headed, atOnce: flags["at-once"] ? Number(flags["at-once"]) : undefined }, sink, {
+    onWallet: (wallet) => {
+      setup = startOf(suite, wallet).setup;
+      if (setup) console.log(wallet === DEFAULT_WALLET ? "Setup" : `\nSetup with ${WALLET_NAME[wallet]}`);
+    },
     onLine: (testId, i, r) => {
       // A test's lines print with its outcome, so a rerun doesn't print twice.
-      if (!testId) printLine(i + 1, suite.setup!.steps[i]!, r);
+      if (!testId && setup) printLine(i + 1, setup.steps[i]!, r);
     },
     onTest: (r) => {
       const test = suite.tests.find((t) => t.id === r.testId)!;
       const inLines = r.steps.reduce((sum, s) => sum + s.durationMs, 0);
-      console.log(`\n${test.name}: ${OUTCOME_LABEL[r.outcome]}  ${secs(r.durationMs).trim()}, of which ${secs(inLines).trim()} in its lines${r.rerun ? "  (run twice)" : ""}`);
+      const wallet = r.wallet && r.wallet.id !== DEFAULT_WALLET ? `  (${WALLET_NAME[r.wallet.id]}${r.wallet.version ? ` ${r.wallet.version}` : ""})` : "";
+      console.log(`\n${test.name}: ${OUTCOME_LABEL[r.outcome]}  ${secs(r.durationMs).trim()}, of which ${secs(inLines).trim()} in its lines${r.rerun ? "  (run twice)" : ""}${wallet}`);
       if (r.reason) console.log(`  ${r.reason}`);
       if (r.firstReason) console.log(`  The first time: ${r.firstReason}`);
-      r.reset.forEach((s, i) => printLine(`r${i + 1}`, suite.reset!.steps[i]!, s));
+      const reset = startOf(suite, walletOf(test)).reset;
+      if (reset) r.reset.forEach((s, i) => printLine(`r${i + 1}`, reset.steps[i]!, s));
       r.steps.forEach((s, i) => printLine(i + 1, test.steps[i]!, s, r.values));
       r.cleanup.forEach((s, i) => printLine(`c${i + 1}`, test.cleanup[i]!, s, r.values));
       for (const review of r.signingReviews) console.log(`  signing review, ${review.verdict}: ${review.title}`);

@@ -17,6 +17,7 @@ export function openSession(env: Env, artifactsDir: string, extra: Partial<Sessi
   return createSession(env.target, env.chains, {
     artifactsDir,
     headless: env.headless,
+    wallet: env.wallet,
     runId: newId("run"),
     log: debug,
     sink: async (e: DrillEvent) => {

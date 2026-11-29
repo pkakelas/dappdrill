@@ -1,20 +1,24 @@
 /**
- * Node side of the injected wallet. Answers every request the page-side
- * provider forwards, following the WalletPolicy for interactive requests and
- * signing with viem local accounts. Mirrors MetaMask's error codes and
- * messages so dApps take the same code paths they would with a real wallet.
+ * The DappDrill wallet, node side. Answers every request the page-side provider (inject.ts) forwards,
+ * following the WalletPolicy for interactive requests and signing with viem local accounts. Mirrors
+ * MetaMask's error codes and messages so dApps take the same code paths they would with a real wallet.
  */
+import type { BrowserContext } from "playwright";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { recoverMessageAddress, isHex } from "viem";
-import { KNOWN_CHAINS, SIGN_METHODS, newId, nowIso, type WalletProfileId, type WalletRequest } from "@dappdrill/core";
-import type { ChainController, Hex, PendingSign, WalletController, WalletPolicy } from "../types.js";
-import { JsonRpcError, hexToNumber, rpcCall, toHex, toRpcError } from "../chain/rpc.js";
-import { WalletErrors } from "./errors.js";
-import type { BridgeRequest, BridgeResponse } from "./inject.js";
-import { nodeError, prepareTransaction, sendPrepared, signEthSign, signPersonal, signTypedData, typedDataChainId, type PreparedTx, type TxRequest } from "./signer.js";
+import { KNOWN_CHAINS, newId, nowIso, type WalletProfileId, type WalletRequest } from "@dappdrill/core";
+import type { ChainController, Hex, WalletPolicy } from "../../types.js";
+import { JsonRpcError, hexToNumber, rpcCall, toHex, toRpcError } from "../../chain/rpc.js";
+import { WalletErrors } from "../errors.js";
+import { DEFAULT_POLICY, errorLine, kindOf, type PageSide, type PendingSignRequest, type RequestContext, type SessionWallet } from "../session-wallet.js";
+import { BINDING_NAME, walletInitScript, type BridgeRequest, type BridgeResponse } from "./inject.js";
+import { nodeError, prepareTransaction, sendPrepared, signEthSign, signPersonal, signTypedData, typedDataChainId, type PreparedTx, type TxRequest } from "../signer.js";
 
 export interface WalletOptions {
+  /** The brand it is listed as in the app. */
   profile: WalletProfileId;
+  /** Also announce a second wallet through EIP-6963 (the "two wallets installed" case). */
+  twoWallets?: boolean;
   chains: ChainController;
   /** Hex private keys. Generated when missing. */
   accounts?: { A: string; B: string };
@@ -25,35 +29,6 @@ export interface WalletOptions {
   log?: (message: string) => void;
 }
 
-/** What the session tells the wallet about the page when a request arrives. */
-export interface RequestContext {
-  pageUrl: string;
-  buttonLabel?: string;
-  /** Number of clicks seen so far; two sign requests with the same value came from one click. */
-  clickSeq: number;
-  /** The page that asked: the same object across its navigations (see pageGone). */
-  page?: object;
-}
-
-export interface PendingSignRequest extends PendingSign {
-  clickSeq: number;
-  /** Which injected wallet the dApp used (matters in two-wallets mode). */
-  wallet: WalletProfileId;
-}
-
-/** What a session needs of its wallet, whichever it is: ours in the page, or the real MetaMask extension. */
-export interface SessionWallet extends WalletController {
-  /** Whether the site holds a connection to the wallet. */
-  isConnected(): boolean;
-  /** Signing requests waiting for an answer, without taking them. */
-  peekSigns(): PendingSignRequest[];
-  nextSign(timeoutMs: number): Promise<PendingSignRequest>;
-  /** The page loaded a new document or closed: what it asked has nobody left to answer. */
-  pageGone(page: object): void;
-  /** The session is closing. */
-  closeAll(): Promise<void>;
-}
-
 interface Pending {
   req: WalletRequest;
   ctx: RequestContext;
@@ -62,17 +37,10 @@ interface Pending {
   run: () => Promise<BridgeResponse>;
 }
 
-export const DEFAULT_POLICY: WalletPolicy = { autoConnect: true, autoSwitch: true, unknownChainOnce: false, autoSign: false };
 const PASSTHROUGH_CAP = 40;
 
-/** A wallet wraps what the node said (a revert, a nonce) as "Internal JSON-RPC error" with the reason in data; keep the reason. */
-export function errorLine(error: { code: number; message: string; data?: unknown }): string {
-  const inner = (error.data as { message?: unknown } | undefined)?.message;
-  const reason = typeof inner === "string" && inner && !error.message.includes(inner) ? `: ${inner.slice(0, 300)}` : "";
-  return `${error.code} ${error.message.replace(/\.$/, reason ? "" : ".")}${reason}`;
-}
-
 export class Wallet implements SessionWallet {
+  readonly id = "builtin" as const;
   readonly profile: WalletProfileId;
   readonly accounts: { A: Hex; B: Hex };
   /** Wallets the dApp asked the user something through (connect, sign, switch); passive reads don't count. */
@@ -95,10 +63,12 @@ export class Wallet implements SessionWallet {
   private emitter: (event: string, args: unknown) => Promise<void> = async () => {};
   private rpcHints: () => string[] = () => [];
   private readonly chains: ChainController;
+  private readonly second?: WalletProfileId;
   private readonly log: (m: string) => void;
 
   constructor(opts: WalletOptions) {
     this.profile = opts.profile;
+    this.second = opts.twoWallets ? (opts.profile === "metamask" ? "rabby" : "metamask") : undefined;
     this.chains = opts.chains;
     this.chain = opts.startChainId;
     this.connected = opts.connected ?? false;
@@ -110,15 +80,48 @@ export class Wallet implements SessionWallet {
     this.accounts = { A: this.keys.A.address, B: this.keys.B.address };
   }
 
-  /** The session installs the function that emits provider events into the page(s). */
-  setEmitter(fn: (event: string, args: unknown) => Promise<void>): void {
-    this.emitter = fn;
+  // ------------------------------------------------------------ the session's side
+
+  /** The provider goes into every page, and what it is asked comes to node over a binding. */
+  async attach(context: BrowserContext, side: PageSide): Promise<void> {
+    this.rpcHints = () => side.rpcHints();
+    this.emitter = async (event, args) => {
+      await Promise.all(
+        context.pages().map((p) =>
+          p.evaluate(([name, detail]) => void window.dispatchEvent(new CustomEvent(name, { detail })), [`${BINDING_NAME}:emit`, JSON.stringify([event, args])] as const).catch(() => {}),
+        ),
+      );
+    };
+    // Binding first, then the init script that uses it.
+    await context.exposeBinding(BINDING_NAME, async (source, req: BridgeRequest) => {
+      side.touch();
+      if (req.method === "__click") {
+        const label = Array.isArray(req.params) ? req.params[0] : undefined;
+        side.clicked(typeof label === "string" && label ? label : undefined);
+        return { result: null };
+      }
+      // The wallet script asks for its state first thing in every new document: in the main frame, the
+      // page that asked for anything before has been reloaded or left.
+      if (req.method === "__state" && source.frame === source.page.mainFrame()) this.pageGone(source.page);
+      return this.handle(req, side.context(source.page));
+    });
+    // With two wallets installed the later one (the second) takes over window.ethereum, like real extensions do;
+    // the dApp must use the EIP-6963 provider the user picked to reach the first.
+    const wallets = this.second
+      ? [{ id: this.second, uuid: crypto.randomUUID() }, { id: this.profile, uuid: crypto.randomUUID() }]
+      : [{ id: this.profile, uuid: crypto.randomUUID() }];
+    await context.addInitScript({ content: walletInitScript({ wallets, chainId: toHex(this.chain), accounts: this.connected ? [this.address()] : [], binding: BINDING_NAME }) });
   }
 
-  /** The session installs where to look for an RPC of a chain the app wants but never offered one for. */
-  setRpcHints(fn: () => string[]): void {
-    this.rpcHints = fn;
+  /** Every page is the app's: the wallet has none of its own. */
+  owns(): boolean {
+    return false;
   }
+
+  /** Nothing to keep: the connection is in the wallet file the session saves beside the storage. */
+  async keep(): Promise<void> {}
+
+  async dispose(): Promise<void> {}
 
   // ------------------------------------------------------------ WalletController
 
@@ -530,13 +533,6 @@ export class Wallet implements SessionWallet {
       }
     }
   }
-}
-
-export function kindOf(method: string): WalletRequest["kind"] {
-  if (method === "eth_requestAccounts" || method === "wallet_requestPermissions") return "connect";
-  if (method === "wallet_switchEthereumChain" || method === "wallet_addEthereumChain") return "switch";
-  if ((SIGN_METHODS as readonly string[]).includes(method)) return "sign";
-  return "other";
 }
 
 function chainIdParam(p: unknown): number {

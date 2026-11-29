@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { CodeAssert, fillValues, LineResult, outcomeOf, Suite, Test, TestResult, withRecordings } from "../src/suite.js";
+import { CodeAssert, fillValues, LineResult, linesForWallet, outcomeOf, setupForWallet, Suite, Test, TestResult, withRecordings, type Action, type Check } from "../src/suite.js";
 
 const line = (status: LineResult["status"]) => LineResult.parse({ status, by: "code" });
 
@@ -117,6 +117,31 @@ describe("withRecordings", () => {
   it("doesn't keep a recording that lost a value the sentence names", () => {
     const made = withRecordings(test, result([{ recorded: [fill("Size", "0.03"), fill("Price", "150")] }, {}, {}, {}]));
     expect(made.steps[0]).toEqual(test.steps[0]);
+  });
+});
+
+describe("a copy with a wallet the app lists under another name", () => {
+  const pick: Action = { type: "action", by: "code", do: "Open the list of wallets and pick the first.", run: [{ kind: "click", target: { text: "MetaMaskInstalled", withinDialog: true } }] };
+  const bridge: Action = { type: "action", by: "code", do: "Click Bridge.", run: [{ kind: "click", target: { role: "button", name: "Bridge" } }] };
+  const shown: Check = { type: "check", by: "code", claim: "The header shows Metamask as connected.", expect: { kind: "shows", text: "Metamask" } };
+
+  it("leaves the lines that name the default's brand to be written again, with the wallet's own name", () => {
+    expect(linesForWallet([pick, bridge, shown], "rabby", "metamask")).toEqual([
+      { type: "action", by: "llm", do: pick.do },
+      bridge,
+      { type: "check", by: "llm", claim: "The header shows Rabby as connected." },
+    ]);
+  });
+
+  it("keeps every line for the default wallet and for the wallet of that brand", () => {
+    for (const wallet of ["builtin", "metamask"] as const) expect(linesForWallet([pick, bridge, shown], wallet, "metamask")).toEqual([pick, bridge, shown]);
+  });
+
+  it("gets a setup to record only when the default's doesn't fit it", () => {
+    const setup = { startPath: "/", steps: [{ ...pick, do: "Connect the wallet (it is listed as MetaMask)." }] };
+    expect(setupForWallet(setup, "trust", "metamask")).toEqual({ startPath: "/", steps: [{ type: "action", by: "llm", do: "Connect the wallet (it is listed as Trust Wallet)." }] });
+    expect(setupForWallet(setup, "metamask", "metamask")).toBeUndefined();
+    expect(setupForWallet(setup, "builtin", "metamask")).toBeUndefined();
   });
 });
 

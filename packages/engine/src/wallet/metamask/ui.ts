@@ -1,13 +1,14 @@
 /**
  * MetaMask's own screens, driven the way a person would: the first-run screens, unlocking, importing an
  * account, adding a network, and the window it opens to ask about a request. The test ids are those of the
- * build pinned in extension.ts (they follow dappwright's, MIT, for the same build).
+ * build pinned in driver.ts (they follow dappwright's, MIT, for the same build).
  *
  * Nothing here runs script inside MetaMask's pages: LavaMoat shuts that out. Locators only.
  */
 import type { BrowserContext, Locator, Page } from "playwright";
+import type { Network } from "../extension/driver.js";
 
-export const PASSWORD = "dappdrill-test-wallet";
+const PASSWORD = "dappdrill-test-wallet";
 
 const SHORT = 3_000;
 
@@ -20,15 +21,9 @@ async function clickIfSeen(page: Page, testId: string, timeout = SHORT): Promise
   return true;
 }
 
-export const homeUrl = (extensionId: string) => `chrome-extension://${extensionId}/home.html`;
+const homeUrl = (extensionId: string) => `chrome-extension://${extensionId}/home.html`;
 /** The page MetaMask shows a request on. In a tab of ours it shows each request as it comes, and MetaMask opens no window of its own. */
 export const promptUrl = (extensionId: string) => `chrome-extension://${extensionId}/notification.html`;
-
-/** The id Chromium gave the extension, read from its service worker. */
-export async function extensionId(context: BrowserContext): Promise<string> {
-  const worker = context.serviceWorkers().find((w) => w.url().startsWith("chrome-extension://")) ?? (await context.waitForEvent("serviceworker", { timeout: 30_000 }));
-  return new URL(worker.url()).host;
-}
 
 /** MetaMask's own tab: the one it opens by itself a moment into a first run, or a new one. */
 export async function homePage(context: BrowserContext, id: string, firstRun: boolean): Promise<Page> {
@@ -68,13 +63,13 @@ export async function onboard(page: Page, phrase: string): Promise<void> {
 }
 
 /** Goes to the home screen. */
-export async function home(page: Page): Promise<void> {
+async function home(page: Page): Promise<void> {
   await page.goto(page.url().split("/").slice(0, 3).join("/") + "/home.html");
   await ready(page);
 }
 
 /** The home screen: unlocked when MetaMask is locked (as it is whenever the browser starts), with whatever it put over the screen closed. */
-export async function ready(page: Page): Promise<void> {
+async function ready(page: Page): Promise<void> {
   const menu = page.getByTestId("account-options-menu-button");
   const password = page.getByTestId("unlock-password");
   const until = Date.now() + 90_000;
@@ -105,30 +100,6 @@ export async function unlock(page: Page, extensionId: string): Promise<void> {
   await password.waitFor({ state: "hidden", timeout: 60_000 });
 }
 
-const WARM_URL = "http://metamask.dappdrill.test/";
-const WARM_PAGE = `<title>MetaMask</title><body><script>(async () => {
-  for (;;) {
-    try { if (window.ethereum) { document.body.textContent = "answered " + (await window.ethereum.request({ method: "eth_chainId" })); return; } } catch (e) {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
-})()</script>`;
-
-/**
- * Waits until MetaMask answers a page. For a few seconds after an unlock it answers nothing, and an app that
- * asked for its accounts in that time would look as if no wallet were connected. A page of ours asks instead.
- */
-export async function answering(context: BrowserContext, timeoutMs = 30_000): Promise<boolean> {
-  await context.route(WARM_URL, (route) => route.fulfill({ contentType: "text/html", body: WARM_PAGE }));
-  const page = await context.newPage();
-  try {
-    await page.goto(WARM_URL, { waitUntil: "domcontentloaded" });
-    return await page.getByText(/^answered 0x/).waitFor({ timeout: timeoutMs }).then(() => true, () => false);
-  } finally {
-    await page.close().catch(() => {});
-    await context.unroute(WARM_URL).catch(() => {});
-  }
-}
-
 /** Closes one thing MetaMask put over the screen; false when there was nothing. */
 async function dismiss(page: Page): Promise<boolean> {
   for (const over of [page.getByTestId("popover-close"), page.getByRole("button", { name: "Not now" }), page.getByRole("button", { name: "Got it" })]) {
@@ -139,7 +110,6 @@ async function dismiss(page: Page): Promise<boolean> {
   }
   return false;
 }
-
 
 /** Adds an account from its private key. MetaMask selects it. */
 export async function importKey(page: Page, key: string): Promise<void> {
@@ -162,15 +132,8 @@ export async function selectAccount(page: Page, address: string): Promise<boolea
   return true;
 }
 
-export interface Network {
-  id: number;
-  name: string;
-  rpcUrl: string;
-  symbol: string;
-}
-
 /** Adds a network MetaMask doesn't have, with the RPC the run uses. */
-export async function addNetwork(page: Page, network: Network): Promise<void> {
+export async function addNetwork(page: Page, network: Network & { rpcUrl: string }): Promise<void> {
   await home(page);
   await page.getByTestId("account-options-menu-button").click();
   await page.getByTestId("global-menu-networks").click();
@@ -218,7 +181,7 @@ const ASKS = [
   { yes: "page-container-footer-next", no: "page-container-footer-cancel" },
 ];
 
-export interface Ask {
+interface Buttons {
   yes: Locator;
   no: Locator;
 }
@@ -227,7 +190,7 @@ export interface Ask {
  * Waits for MetaMask to ask about a request. Undefined when `over` says the request was answered without a
  * question (a site that is already connected), or nothing was asked in time.
  */
-export async function asked(page: Page, extensionId: string, over: () => boolean, timeoutMs = 30_000): Promise<Ask | undefined> {
+export async function asked(page: Page, extensionId: string, over: () => boolean, timeoutMs = 30_000): Promise<Buttons | undefined> {
   const until = Date.now() + timeoutMs;
   for (let looked = 0; Date.now() < until && !over(); looked++) {
     if (await page.getByTestId("unlock-password").isVisible().catch(() => false)) await ready(page);

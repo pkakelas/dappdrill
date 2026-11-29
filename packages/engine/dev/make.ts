@@ -19,7 +19,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { OUTCOME_LABEL, type Test, type TestResult } from "@dappdrill/core";
 import { makeTest } from "../src/api.js";
-import { addToSuite, fromCwd, loadTarget, outDir, printWritten, readFunds, readSuite, secs, TARGET_FLAGS, TARGET_USAGE, usd } from "./target.js";
+import { addToSuite, ownWalletOnly, fromCwd, loadTarget, outDir, printWritten, readFunds, readSuite, secs, TARGET_FLAGS, TARGET_USAGE, usd } from "./target.js";
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
@@ -32,6 +32,7 @@ if (!url || !suiteFile || !goal) {
 }
 
 const suitePath = fromCwd(suiteFile);
+ownWalletOnly(flags);
 const suite = await readSuite(suitePath);
 const target = await loadTarget(url, flags);
 const out = outDir("made", url);

@@ -1,10 +1,10 @@
 /**
  * Lays the wallet traces of two suite runs next to each other, test by test: what the app asked the wallet,
- * what it was answered, and the events it got. Made for checking our injected wallet against the real
- * MetaMask extension on the same tests.
+ * what it was answered, and the events it got. Made for checking our wallet against a real extension on
+ * the same tests.
  *
- *   DAPPDRILL_WALLET_TRACE=1 pnpm suite <url> <suite.json> …                                       (ours)
- *   DAPPDRILL_WALLET_TRACE=1 DAPPDRILL_WALLET=metamask-extension pnpm suite <url> <suite.json> …   (MetaMask)
+ *   DAPPDRILL_WALLET_TRACE=1 pnpm suite <url> <suite.json> …                     (ours)
+ *   DAPPDRILL_WALLET_TRACE=1 pnpm suite <url> <suite.json> --wallet metamask …   (MetaMask)
  *   pnpm wallet-trace <the first run's folder> <the second's>
  *
  * What differs from run to run on its own is written the same in both: the account, hashes, signatures,

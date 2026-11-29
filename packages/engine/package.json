@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./wallet-inject": "./src/wallet/inject.ts",
     "./fake": "./src/fake/index.ts"
   },
   "scripts": {

@@ -5,14 +5,16 @@
  * and the suite's reset lines put the account back before each test. A failure is run once more before
  * it counts, and a run that broke on our side is tried once more quietly before the test is called
  * Couldn't verify. On new accounts several tests run at the same time; a kept account is one user, so
- * its tests go one after another.
+ * its tests go one after another. A suite whose tests are of several wallets runs them a wallet at a time,
+ * each from that wallet's own setup (by-wallet.ts).
  */
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
-import { fundsFor, noteText, nowIso, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletRequest } from "@dappdrill/core";
+import { DEFAULT_WALLET, fundsFor, noteText, nowIso, suiteFor, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletId, type WalletRequest } from "@dappdrill/core";
 import type { Hex } from "../types.js";
+import { byWallet, type WalletTurn } from "./by-wallet.js";
 import { fundAccount, newAccounts, openEnv, withAccounts, withoutFallback, type Accounts, type AccountSeed, type Env } from "./env.js";
 import { debug, plain } from "./session.js";
 import { sendBack } from "./sweep.js";
@@ -42,6 +44,8 @@ export interface SuiteProgress {
   onLine?: (testId: string | undefined, index: number, result: LineResult) => void;
   /** A test's result. A stopped run throws, so these are all there is of the tests that finished. */
   onTest?: (result: TestResult) => void;
+  /** The tests of this wallet come next, from its own setup: the setup lines told after this are its. */
+  onWallet?: (wallet: WalletId) => void;
 }
 
 /** What one test starts from. */
@@ -94,11 +98,17 @@ export interface OpenSuiteOptions {
   byModel?: boolean;
   /** What the first start's new account is paid, when the first test to run says what it starts with. */
   fund?: Fund[];
+  /** The wallet every session opens with, and whose setup and reset are done. The default wallet when left out. */
+  wallet?: WalletId;
 }
 
 export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () => {}, more: OpenSuiteOptions = {}): Promise<OpenSuite> {
-  const { suite, artifactsDir, signal } = input;
-  const env = await openEnv(input.target, sink, { headless: input.headless, signal, fundChains: [...(more.fund ?? []), ...suite.tests.flatMap((t) => t.fund ?? [])].map((f) => f.chainId) });
+  const { artifactsDir, signal } = input;
+  const wallet = more.wallet ?? DEFAULT_WALLET;
+  const suite = suiteFor(input.suite, wallet);
+  // Another wallet's start keeps its files beside the default's.
+  const suffix = wallet === DEFAULT_WALLET ? "" : `-${wallet}`;
+  const env = await openEnv(input.target, sink, { headless: input.headless, wallet, signal, fundChains: [...(more.fund ?? []), ...suite.tests.flatMap((t) => t.fund ?? [])].map((f) => f.chainId) });
   const kept = env.target.account === "kept";
   const { fundedKey } = env.target;
   const say = (message: string, level: "info" | "warn" = "info") => env.sink({ type: "log", level, message, at: nowIso() });
@@ -109,7 +119,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     await say(`This run's test accounts are made from the funding key under the id ${seed.runId}. What a test leaves on one is sent back to that key.`);
     // Kept with the run, for collecting what a run that was cut short left behind (dev/collect.ts).
     await mkdir(artifactsDir, { recursive: true });
-    await writeFile(path.join(artifactsDir, "test-accounts.json"), `${JSON.stringify({ runId: seed.runId, fundedBy: privateKeyToAccount(seed.fundedKey as Hex).address })}\n`);
+    await writeFile(path.join(artifactsDir, `test-accounts${suffix}.json`), `${JSON.stringify({ runId: seed.runId, fundedBy: privateKeyToAccount(seed.fundedKey as Hex).address })}\n`);
   }
   /** Every new account made here, and the ERC-20s any of them was paid. */
   const made: Accounts[] = [];
@@ -170,7 +180,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     const done = await runSetup(on, suite.setup, {
       ...opts,
       refuseApprove: suite.signing === "refused" ? refused : asked(on),
-      saveTo: path.join(artifactsDir, n === 1 ? "setup-state.json" : `setup-state-${n}.json`),
+      saveTo: path.join(artifactsDir, n === 1 ? `setup-state${suffix}.json` : `setup-state${suffix}-${n}.json`),
       onLine,
       as: n === 1 ? undefined : { id: `setup-${n}`, name: "Setup", goal: SETUP_GOAL },
     });
@@ -203,7 +213,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     if (first.why || !suite.reset) return first;
     const done = await runSetup(env, suite.reset, {
       ...first.opts,
-      saveTo: path.join(artifactsDir, "reset-state.json"),
+      saveTo: path.join(artifactsDir, `reset-state${suffix}.json`),
       onLine,
       as: { id: `reset-${++resets}`, name: "Reset", goal: "Put the account back to where a test expects it, whatever earlier tests left on it." },
     });
@@ -282,14 +292,36 @@ function atOnceOf(input: RunSuiteInput): number {
 
 export async function runSuite(input: RunSuiteInput, sink: DrillEventSink = () => {}, progress: SuiteProgress = {}): Promise<SuiteResult> {
   const t0 = Date.now();
-  const open = await openSuite(input, sink, { onLine: (i, r) => progress.onLine?.(undefined, i, r), fund: input.suite.tests[0]?.fund });
+  let setup: LineResult[] | undefined;
+  let costUsd = 0;
+  const tests = await byWallet(input.suite, async (turn) => {
+    const ran = await runTurn(input, turn, sink, progress);
+    setup ??= ran.setup;
+    costUsd += ran.costUsd;
+    return ran.tests;
+  });
+  return { setup, tests, durationMs: Date.now() - t0, costUsd };
+}
+
+/** The tests of one wallet, from its own start. */
+async function runTurn(input: RunSuiteInput, turn: WalletTurn, sink: DrillEventSink, progress: SuiteProgress): Promise<Omit<SuiteResult, "durationMs">> {
+  const list = suiteFor(input.suite, turn.wallet).tests;
+  /** Every result says what it ran with, and is told as it comes. */
+  const told = (result: TestResult): TestResult => {
+    const out = { ...result, wallet: turn.ran };
+    progress.onTest?.(out);
+    return out;
+  };
+  if (turn.cannot) return { tests: list.map((test) => told(notRun(test, turn.cannot!))), costUsd: 0 };
+  progress.onWallet?.(turn.wallet);
+
+  const open = await openSuite(input, sink, { wallet: turn.wallet, onLine: (i, r) => progress.onLine?.(undefined, i, r), fund: list[0]?.fund });
   const { env, setup } = open;
   try {
-    const list = input.suite.tests;
     const one = async (test: Test): Promise<TestResult> => {
       // The next start would stop where the first did, unless that was for funds this test doesn't ask for.
       const ownFunds = input.target.account === "new" && open.stuckAt?.fix === "funds" && !sameFund(fundsFor(input.target.fund, test.fund), fundsFor(input.target.fund, list[0]?.fund));
-      if (open.stuck && !ownFunds) return unstarted(test, { why: open.stuck, stuck: open.stuckAt });
+      if (open.stuck && !ownFunds) return told(unstarted(test, { why: open.stuck, stuck: open.stuckAt }));
       const run = () => {
         // Stopped: no test starts, and no failed one runs again. What finished went to onTest already.
         input.signal?.throwIfAborted();
@@ -309,8 +341,7 @@ export async function runSuite(input: RunSuiteInput, sink: DrillEventSink = () =
           costUsd: result.costUsd + again.costUsd,
         };
       }
-      progress.onTest?.(result);
-      return result;
+      return told(result);
     };
     // Each lane takes the next test of the list when it is done with one. The results keep the list's order.
     const tests: TestResult[] = [];
@@ -331,7 +362,7 @@ export async function runSuite(input: RunSuiteInput, sink: DrillEventSink = () =
     if (broke) throw broke.why;
     // The app may have asked the wallet for a chain nobody knew of: whoever keeps the chains is told.
     await env.sink({ type: "chains", chains: withoutFallback(env.chains.configs()) });
-    return { setup, tests, durationMs: Date.now() - t0, costUsd: env.costUsd() };
+    return { setup, tests, costUsd: env.costUsd() };
   } finally {
     await open.close();
   }

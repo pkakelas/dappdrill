@@ -3,12 +3,15 @@
  * Anything that needs a job returns ids; the caller sends the job.
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
-import { newId, Suite, Test, type Fault, type LineResult, type Verdict } from "@dappdrill/core";
+import { DEFAULT_WALLET, linesForWallet, newId, setupForWallet, Suite, Test, WalletId, withStart, type Fault, type LineResult, type Verdict, type WalletProfileId } from "@dappdrill/core";
 import type { Db } from "./client.js";
 import { apps, makes, testRuns, tests, type RepairState, type RunStatus, type Trigger } from "./schema/app.js";
 
 export type TestRow = typeof tests.$inferSelect;
 export type TestRunRow = typeof testRuns.$inferSelect;
+
+/** The pool, or a transaction on it. */
+export type Conn = Db | Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
  * Changes the app's row from what it holds now, with the row locked until the change is written, so
@@ -30,8 +33,11 @@ export const isMake = sql`${makes.state} -> 'repair' is null`;
 
 /** The row as the engine's test. Its id is the row's. */
 export function testOf(t: TestRow): Test {
-  return Test.parse({ id: t.id, name: t.name, goal: t.goal, details: t.details ?? undefined, group: t.group ?? undefined, startPath: t.startPath, values: t.values, steps: t.steps, cleanup: t.cleanup, fund: t.fund ?? undefined });
+  return Test.parse({ id: t.id, name: t.name, goal: t.goal, details: t.details ?? undefined, group: t.group ?? undefined, startPath: t.startPath, values: t.values, steps: t.steps, cleanup: t.cleanup, fund: t.fund ?? undefined, wallet: t.wallet ?? undefined });
 }
+
+/** The wallet the test runs with. */
+export const rowWallet = (t: Pick<TestRow, "wallet">): WalletId => t.wallet ?? DEFAULT_WALLET;
 
 /** The app's suite: what it keeps with the app, and these tests. */
 export function suiteOf(app: Pick<typeof apps.$inferSelect, "suite">, rows: TestRow[]): Suite {
@@ -39,13 +45,14 @@ export function suiteOf(app: Pick<typeof apps.$inferSelect, "suite">, rows: Test
 }
 
 /** The app's tests in order. */
-export async function appTests(db: Db, appId: string): Promise<TestRow[]> {
+export async function appTests(db: Conn, appId: string): Promise<TestRow[]> {
   return db.select().from(tests).where(eq(tests.appId, appId)).orderBy(asc(tests.position), asc(tests.createdAt));
 }
 
 /** Saves a test at the end of the app's list, under a new id. `faults` are what it was kept for failing on. */
-export async function addTest(db: Db, appId: string, test: Test, faults: Fault[] = []): Promise<string> {
+export async function addTest(db: Conn, appId: string, test: Test, faults: Fault[] = []): Promise<string> {
   const id = newId("test");
+  const wallet = WalletId.optional().parse(test.wallet);
   await db.insert(tests).values({
     id,
     appId,
@@ -59,9 +66,92 @@ export async function addTest(db: Db, appId: string, test: Test, faults: Fault[]
     cleanup: test.cleanup,
     fund: test.fund,
     faults,
+    wallet: wallet === DEFAULT_WALLET ? null : wallet,
     position: await nextPosition(db, appId),
   });
   return id;
+}
+
+/** The brand the app lists the default wallet as. */
+const listedAsOf = (app: { settings: { wallets: WalletProfileId[] } }): WalletProfileId => app.settings.wallets[0] ?? "metamask";
+
+/** What a copy takes of its original: all a run reads, with the lines that name the default wallet's brand left for a repair to write for this one. */
+const taken = (t: TestRow, wallet: WalletId, listedAs: WalletProfileId) => ({
+  goal: t.goal,
+  details: t.details,
+  startPath: t.startPath,
+  values: t.values,
+  steps: linesForWallet(t.steps, wallet, listedAs),
+  cleanup: linesForWallet(t.cleanup, wallet, listedAs),
+  fund: t.fund,
+});
+
+/**
+ * Copies of these tests that run with another wallet, made in one go. A copy has the test's name, group, goal, lines,
+ * values, funds and faults, and sits beside it in the list. A copy asked of a copy is one more of its original's,
+ * and none is made where the original has one for the wallet already, or runs with it itself. When the wallet
+ * isn't the one the app lists the default as, the app needs a way in for it of its own: the default setup's
+ * lines with the wallet's name, to record in the repair its first run asks for, as are the copy's own lines
+ * that name the default's brand. Returns the copies made.
+ */
+export async function addCopies(db: Conn, appId: string, testIds: string[], wallet: WalletId): Promise<TestRow[]> {
+  const asked = WalletId.parse(wallet);
+  return db.transaction(async (tx) => {
+    // Locked first, so two of these side by side make each copy once and the app's setup for the wallet once.
+    const [app] = await tx.select().from(apps).where(eq(apps.id, appId)).for("update");
+    if (!app || testIds.length === 0) return [];
+    const listedAs = listedAsOf(app);
+    const picked = await tx.select({ id: tests.id, of: tests.variantOf }).from(tests).where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
+    const rootIds = [...new Set(picked.map((t) => t.of ?? t.id))];
+    if (rootIds.length === 0) return [];
+    const roots = await tx.select().from(tests).where(and(eq(tests.appId, appId), inArray(tests.id, rootIds))).orderBy(asc(tests.position), asc(tests.createdAt));
+    const had = await tx.select({ of: tests.variantOf }).from(tests).where(and(inArray(tests.variantOf, rootIds), eq(tests.wallet, asked)));
+    const missing = roots.filter((t) => rowWallet(t) !== asked && !had.some((h) => h.of === t.id));
+    if (missing.length === 0) return [];
+    const made = await tx
+      .insert(tests)
+      .values(missing.map((t) => ({ id: newId("test"), appId, name: t.name, group: t.group, ...taken(t, asked, listedAs), faults: t.faults, position: t.position, wallet: asked, variantOf: t.id })))
+      .onConflictDoNothing()
+      .returning();
+    const setup = app.suite.wallets?.[asked] ? undefined : setupForWallet(app.suite.setup, asked, listedAs);
+    if (made.length > 0 && setup) await tx.update(apps).set({ suite: withStart(app.suite, asked, { setup }) }).where(eq(apps.id, appId));
+    return made;
+  });
+}
+
+/** These tests with their originals and every copy of those: a test and its copies share their name and their group. */
+export async function withCopies(db: Conn, appId: string, testIds: string[]): Promise<string[]> {
+  if (testIds.length === 0) return [];
+  const picked = await db.select({ id: tests.id, of: tests.variantOf }).from(tests).where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
+  const roots = [...new Set(picked.map((t) => t.of ?? t.id))];
+  if (roots.length === 0) return [];
+  const rows = await db.select({ id: tests.id }).from(tests).where(and(eq(tests.appId, appId), or(inArray(tests.id, roots), inArray(tests.variantOf, roots))));
+  return rows.map((r) => r.id);
+}
+
+/** Gives these tests a name or a group, and their copies and originals the same. Neither is read by a run, so no test counts as edited. */
+export async function nameTests(db: Conn, appId: string, testIds: string[], change: { name?: string; group?: string | null }): Promise<void> {
+  const ids = await withCopies(db, appId, testIds);
+  if (ids.length === 0 || (change.name === undefined && change.group === undefined)) return;
+  await db
+    .update(tests)
+    .set(change)
+    .where(and(eq(tests.appId, appId), inArray(tests.id, ids)));
+}
+
+/** The copy's goal, lines and funds replaced with its original's as they are now. False when the original is gone. */
+export async function takeOriginalSteps(db: Conn, copyId: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [copy] = await tx.select().from(tests).where(eq(tests.id, copyId)).for("update");
+    const [original] = copy?.variantOf ? await tx.select().from(tests).where(eq(tests.id, copy.variantOf)) : [];
+    const [app] = copy ? await tx.select({ settings: apps.settings }).from(apps).where(eq(apps.id, copy.appId)) : [];
+    if (!copy || !original || !app) return false;
+    await tx
+      .update(tests)
+      .set({ ...taken(original, rowWallet(copy), listedAsOf(app)), ...touched() })
+      .where(eq(tests.id, copyId));
+    return true;
+  });
 }
 
 const FINISHED: RunStatus[] = ["passed", "failed", "unverified"];
@@ -118,6 +208,8 @@ export interface Batch {
   finishedAt: Date | null;
   /** Another deploy of the app the batch ran against, when it didn't run against the app's own URL. */
   url: string | null;
+  /** The one test it ran, when it ran only one: its name and the wallet it runs with. */
+  only: { name: string; wallet: WalletId } | null;
 }
 
 /** The app's runs (batches of results), newest first. Nothing is stored for a batch beyond its results. */
@@ -135,14 +227,18 @@ export async function listBatches(db: Db, appId: string, limit = 50): Promise<Ba
       startedAt: min(testRuns.createdAt),
       finishedAt: max(testRuns.finishedAt),
       url: min(testRuns.url),
+      name: min(tests.name),
+      wallet: min(tests.wallet),
     })
     .from(testRuns)
+    .innerJoin(tests, eq(tests.id, testRuns.testId))
     .where(eq(testRuns.appId, appId))
     .groupBy(testRuns.batchId)
     .orderBy(desc(min(testRuns.createdAt)))
     .limit(limit);
-  return rows.map((r) => ({
+  return rows.map(({ name, wallet, ...r }) => ({
     ...r,
+    only: r.total === 1 && name ? { name, wallet: (wallet as WalletId | null) ?? DEFAULT_WALLET } : null,
     trigger: (r.trigger ?? "manual") as Trigger,
     startedAt: new Date(r.startedAt as unknown as string),
     finishedAt: r.active > 0 || !r.finishedAt ? null : new Date(r.finishedAt as unknown as string),
@@ -224,7 +320,7 @@ export async function queueRepair(db: Db, appId: string, ask: RepairAsk, by: { a
 }
 
 /** The position after the app's last test. */
-async function nextPosition(db: Db, appId: string): Promise<number> {
+async function nextPosition(db: Conn, appId: string): Promise<number> {
   const [row] = await db
     .select({ n: max(tests.position) })
     .from(tests)

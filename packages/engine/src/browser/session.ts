@@ -1,20 +1,16 @@
 /**
- * A Playwright session with the wallet injected and every artifact (video,
+ * A Playwright session with its wallet (ours in the page, or a real extension) and every artifact (video,
  * trace, screenshots, live frames, console, RPC log) collected under artifactsDir.
  */
-import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import type { BrowserContext, Page } from "playwright";
-import { newId, nowIso, type ConsoleEntry, type DrillEventSink, type DrillTarget, type RpcLogEntry, type WalletProfileId } from "@dappdrill/core";
+import { DEFAULT_WALLET, newId, nowIso, type ConsoleEntry, type DrillEventSink, type DrillTarget, type RpcLogEntry, type WalletId } from "@dappdrill/core";
 import type { ChainController, DrillSession, WalletPolicy } from "../types.js";
-import { Wallet, type SessionWallet } from "../wallet/controller.js";
-import { metamaskExtension } from "../wallet/metamask/extension.js";
-import { TAP_BINDING, tapInitScript, type Tapped } from "../wallet/metamask/tap.js";
-import { REAL_METAMASK, RealMetaMask, realMetaMask } from "../wallet/metamask/wallet.js";
+import type { PageSide, SessionWallet } from "../wallet/session-wallet.js";
+import { sessionWallet } from "../wallet/wallets.js";
 import { saveTrace, traceEvents, traceWanted, type WalletEvent } from "../wallet/trace.js";
-import { BINDING_NAME, walletInitScript, type BridgeRequest, type InjectConfig } from "../wallet/inject.js";
-import { toHex } from "../chain/rpc.js";
 import { installAccessHeaders, USER_AGENT } from "./access.js";
 import { launchContext, type LaunchedContext } from "./launch.js";
 import { recordRpc } from "./rpc-log.js";
@@ -30,9 +26,9 @@ export interface SessionOptions {
   video?: boolean;
   /** Record a Playwright trace (default true). */
   trace?: boolean;
-  /** Wallet the page sees as window.ethereum. Defaults to the target's first wallet. */
-  wallet?: WalletProfileId;
-  /** Also announce a second wallet through EIP-6963 (the "two wallets installed" case). */
+  /** The wallet the session runs with: ours (the default) or a real extension. */
+  wallet?: WalletId;
+  /** Also announce a second wallet through EIP-6963 (the "two wallets installed" case). The DappDrill wallet alone can. */
   twoWallets?: boolean;
   /** Chain the wallet starts on. Defaults to the first configured chain. */
   startChainId?: number;
@@ -65,14 +61,12 @@ export interface EngineSession extends DrillSession {
 
 const WalletState = z.object({ connected: z.boolean(), chainId: z.number().int() });
 const walletFile = (storageState: string) => `${storageState}.wallet.json`;
-/** With the real MetaMask extension, the browser profile it lives in: its accounts, networks and the sites it is connected to. */
-const metamaskProfile = (storageState: string) => `${storageState}.metamask`;
 
 /** Saves what a later session needs to carry on from here: browser storage, and the wallet's connection to the site. */
 export async function saveState(session: EngineSession, file: string): Promise<void> {
   await session.context.storageState({ path: file, indexedDB: true });
   await writeFile(walletFile(file), JSON.stringify({ connected: session.wallet.isConnected(), chainId: session.wallet.chainId() } satisfies z.infer<typeof WalletState>));
-  if (session.wallet instanceof RealMetaMask) await session.wallet.keep(metamaskProfile(file));
+  await session.wallet.keep(file);
 }
 
 export async function createSession(target: DrillTarget, chains: ChainController, opts: SessionOptions): Promise<EngineSession> {
@@ -86,7 +80,6 @@ export async function createSession(target: DrillTarget, chains: ChainController
   };
   await Promise.all(Object.values(dirs).map((d) => mkdir(d, { recursive: true })));
 
-  const profile = opts.wallet ?? target.wallets[0] ?? "metamask";
   const configs = chains.configs();
   if (configs.length === 0) throw new Error("createSession needs at least one chain");
   // A wallet remembers the sites it is connected to and the network it was on, so a session that
@@ -102,36 +95,32 @@ export async function createSession(target: DrillTarget, chains: ChainController
     ignoreHTTPSErrors: true,
     storageState: opts.storageState,
   };
-  const walletOptions = { chains, accounts: target.accounts, startChainId, policy: opts.policy, log };
-
-  let wallet: Wallet | RealMetaMask;
-  let launched: LaunchedContext;
-  if (realMetaMask()) {
-    if (opts.twoWallets) throw new Error("Two wallets at once needs the injected wallet: with DAPPDRILL_WALLET=metamask-extension the browser has MetaMask alone.");
-    // MetaMask's connection to the site is in its profile. Storage saved without one (by a run with the injected wallet) has none.
-    const from = opts.storageState && (await stat(metamaskProfile(opts.storageState)).then((s) => s.isDirectory(), () => false)) ? metamaskProfile(opts.storageState) : undefined;
-    const real = new RealMetaMask({ ...walletOptions, connected: from ? before?.connected : false, from });
-    wallet = real;
-    const extension = { path: await metamaskExtension(), profileDir: await real.profileDir(), carried: !!from };
-    launched = await launchContext(opts.headless ?? true, contextOptions, extension).catch(async (err) => {
-      await real.dispose();
-      throw err;
-    });
-  } else {
-    wallet = new Wallet({ ...walletOptions, profile, connected: before?.connected });
-    launched = await launchContext(opts.headless ?? true, contextOptions);
-  }
+  const wallet = await sessionWallet(opts.wallet ?? DEFAULT_WALLET, {
+    chains,
+    accounts: target.accounts,
+    startChainId,
+    policy: opts.policy,
+    brand: target.wallets[0],
+    twoWallets: opts.twoWallets,
+    storageState: opts.storageState,
+    connected: before?.connected,
+    log,
+  });
+  const launched: LaunchedContext = await launchContext(opts.headless ?? true, contextOptions, wallet.extension).catch(async (err) => {
+    await wallet.dispose();
+    throw err;
+  });
   const { context } = launched;
   const close = async () => {
     await launched.close();
-    if (wallet instanceof RealMetaMask) await wallet.dispose();
+    await wallet.dispose();
   };
   try {
     // No screenshots in the trace: the video has the pictures, and with them a trace held thousands of frames (over 200 MB, seconds to save).
     if (opts.trace !== false) await context.tracing.start({ screenshots: opts.video === false, snapshots: true });
 
     const session = new Session(id, target, chains, wallet, close, context, opts, dirs, log);
-    await session.init(profile, opts.twoWallets ? otherWallet(profile) : undefined, startChainId);
+    await session.init();
     return session;
   } catch (err) {
     await close();
@@ -157,16 +146,14 @@ class Session implements EngineSession {
   private closed = false;
   /** What the wallet's provider told the page, when a trace is kept (wallet/trace.ts). */
   private walletEvents?: WalletEvent[];
-  /** With the real MetaMask, every page there was: its own tabs and the empty one the browser starts with are filmed too. */
+  /** Every page there was: a wallet's own tabs and the empty one the browser starts with are filmed too. */
   private readonly pages: Page[] = [];
-  /** How many of them were there before MetaMask was ready: none of those is the app's. */
-  private gettingReady = 0;
 
   constructor(
     readonly id: string,
     readonly target: DrillTarget,
     readonly chains: ChainController,
-    readonly wallet: Wallet | RealMetaMask,
+    readonly wallet: SessionWallet,
     private readonly closeBrowser: () => Promise<void>,
     readonly context: BrowserContext,
     private readonly opts: SessionOptions,
@@ -177,14 +164,24 @@ class Session implements EngineSession {
     this.emit = opts.sink;
   }
 
-  async init(profile: WalletProfileId, second: WalletProfileId | undefined, startChainId: number): Promise<void> {
+  async init(): Promise<void> {
     const { context, wallet } = this;
     wallet.onRequest((request) => {
       this.touch();
       void this.emit({ type: "wallet-request", request });
     });
-    if (wallet instanceof RealMetaMask) await this.useMetaMask(wallet);
-    else await this.injectWallet(wallet, profile, second, startChainId);
+    this.pages.push(...context.pages());
+    context.on("page", (page) => void this.pages.push(page));
+    const side: PageSide = {
+      touch: () => this.touch(),
+      clicked: (label) => {
+        this.clicks++;
+        this.lastClicked = label || undefined;
+      },
+      context: (page) => ({ pageUrl: page.url(), buttonLabel: this.lastClicked, clickSeq: this.clicks, page }),
+      rpcHints: () => this.traffic.origins(this.target.url),
+    };
+    await wallet.attach(context, side);
     if (traceWanted()) this.walletEvents = await traceEvents(context);
     for (const content of this.target.initScripts ?? []) await context.addInitScript({ content });
     await installStorage(context, this.target.url, this.target.storage ?? {});
@@ -205,70 +202,8 @@ class Session implements EngineSession {
     if (interval > 0) this.frameTimer = setInterval(() => void this.captureFrame(), interval);
   }
 
-  /** Our wallet: the provider goes into every page, and what it is asked comes to node over a binding. */
-  private async injectWallet(wallet: Wallet, profile: WalletProfileId, second: WalletProfileId | undefined, startChainId: number): Promise<void> {
-    const { context } = this;
-    wallet.setRpcHints(() => this.traffic.origins(this.target.url));
-    wallet.setEmitter(async (event, args) => {
-      await Promise.all(
-        context.pages().map((p) =>
-          p.evaluate(([e, a]) => (window as any).__dappdrill?.emit(e, a), [event, args] as const).catch(() => {}),
-        ),
-      );
-    });
-
-    // Binding first, then the init script that uses it.
-    await context.exposeBinding(BINDING_NAME, async (source, req: BridgeRequest) => {
-      this.touch();
-      if (req.method === "__click") {
-        this.clicks++;
-        const label = Array.isArray(req.params) ? req.params[0] : undefined;
-        this.lastClicked = typeof label === "string" && label ? label : undefined;
-        return { result: null };
-      }
-      // The wallet script asks for its state first thing in every new document: in the main frame, the
-      // page that asked for anything before has been reloaded or left.
-      if (req.method === "__state" && source.frame === source.page.mainFrame()) wallet.pageGone(source.page);
-      return wallet.handle(req, { pageUrl: source.page.url(), buttonLabel: this.lastClicked, clickSeq: this.clicks, page: source.page });
-    });
-    // With two wallets installed the later one (the second) takes over window.ethereum, like real extensions do;
-    // the dApp must use the EIP-6963 provider the user picked to reach the first.
-    const wallets = second
-      ? [{ id: second, uuid: crypto.randomUUID() }, { id: profile, uuid: crypto.randomUUID() }]
-      : [{ id: profile, uuid: crypto.randomUUID() }];
-    const cfg: InjectConfig = {
-      wallets,
-      chainId: toHex(startChainId),
-      accounts: wallet.isConnected() ? [wallet.address()] : [],
-      binding: BINDING_NAME,
-    };
-    await context.addInitScript({ content: walletInitScript(cfg) });
-  }
-
-  /** The real extension: MetaMask is set up in its own tab, and what passes between it and the page is listened to. */
-  private async useMetaMask(wallet: RealMetaMask): Promise<void> {
-    const { context } = this;
-    this.pages.push(...context.pages());
-    context.on("page", (page) => void this.pages.push(page));
-    await wallet.start(context);
-    this.gettingReady = this.pages.length;
-    await context.exposeBinding(TAP_BINDING, (source, told: Tapped) => {
-      this.touch();
-      const main = source.frame === source.page.mainFrame();
-      if (told.type === "click") {
-        this.clicks++;
-        this.lastClicked = told.label || undefined;
-      } else if (told.type === "document") {
-        if (main) wallet.pageGone(source.page);
-      } else if (told.type === "message") {
-        wallet.tapped(told.doc, told.dir, told.data, { pageUrl: source.page.url(), buttonLabel: this.lastClicked, clickSeq: this.clicks, page: source.page, main });
-      }
-    });
-    await context.addInitScript({ content: tapInitScript() });
-  }
-
   private watchPage(page: Page): void {
-    // An extension's page is not the app: what MetaMask logs, and an error of its own, say nothing about the app.
+    // An extension's page is not the app: what a wallet logs, and an error of its own, say nothing about the app.
     const theApps = () => !page.url().startsWith("chrome-extension:");
     this.said.watchDialogs(page);
     page.on("close", () => this.wallet.pageGone(page));
@@ -340,12 +275,12 @@ class Session implements EngineSession {
 
     const videoHandle = this.opts.video === false ? null : this.page.video();
     if (this.walletEvents) {
-      const trace = { wallet: this.wallet instanceof RealMetaMask ? REAL_METAMASK : "injected", requests: this.wallet.requests(), events: this.walletEvents };
+      const trace = { wallet: this.wallet.id, requests: this.wallet.requests(), events: this.walletEvents };
       await saveTrace(this.artifactsDir, this.id, trace).catch((e) => this.log(`wallet trace save failed: ${e.message}`));
     }
     await this.context.close().catch(() => {});
-    // A recording of MetaMask's own tab, or of an empty one, is no part of the test's.
-    for (const [i, other] of this.pages.entries()) if (i < this.gettingReady || (other !== this.page && !/^https?:/.test(other.url()))) await other.video()?.path().then((file) => rm(file, { force: true }), () => {});
+    // A recording of the wallet's own tab, or of an empty one, is no part of the test's.
+    for (const other of this.pages) if (other !== this.page && this.wallet.owns(other)) await other.video()?.path().then((file) => rm(file, { force: true }), () => {});
     let video: string | undefined;
     if (videoHandle) {
       try {
@@ -370,8 +305,4 @@ async function pruneFrames(dir: string, id: string): Promise<void> {
   } catch {
     /* nothing to prune */
   }
-}
-
-function otherWallet(profile: WalletProfileId): WalletProfileId {
-  return profile === "metamask" ? "rabby" : "metamask";
 }

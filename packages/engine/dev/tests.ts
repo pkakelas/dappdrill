@@ -20,7 +20,7 @@ import { parseArgs } from "node:util";
 import { OUTCOME_LABEL, type Suite } from "@dappdrill/core";
 import { makeTests, runSuite } from "../src/api.js";
 import { MAX_GOALS } from "../src/make/look.js";
-import { addToSuite, fromCwd, loadTarget, outDir, readSuite, secs, TARGET_FLAGS, TARGET_USAGE } from "./target.js";
+import { addToSuite, fromCwd, loadTarget, outDir, readSuite, secs, TARGET_FLAGS, TARGET_USAGE, withWallet } from "./target.js";
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
@@ -81,7 +81,7 @@ if (!made.looked.goals.length) process.exit(1);
 
 if (suite.tests.length) {
   console.log(`\n${at()} Running the ${suite.tests.length} tests`);
-  const result = await runSuite({ target, suite, artifactsDir: path.join(out, "run"), headless }, undefined, {
+  const result = await runSuite({ target, suite: withWallet(suite, flags), artifactsDir: path.join(out, "run"), headless }, undefined, {
     onTest: (r) => {
       const test = suite.tests.find((t) => t.id === r.testId)!;
       console.log(`  ${OUTCOME_LABEL[r.outcome].padEnd(15)} ${secs(r.durationMs)}  ${test.name}${r.rerun ? "  (run twice)" : ""}${r.reason ? `\n      ${r.reason}` : ""}`);

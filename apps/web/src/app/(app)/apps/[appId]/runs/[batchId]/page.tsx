@@ -1,4 +1,5 @@
-import { appTests, db, listBatches, testRuns, tests } from "@dappdrill/db";
+import { DEFAULT_WALLET, WALLET_NAME } from "@dappdrill/core";
+import { appTests, db, listBatches, rowWallet, testRuns, tests } from "@dappdrill/db";
 import { and, eq } from "drizzle-orm";
 import { ChevronLeft } from "lucide-react";
 import type { Metadata } from "next";
@@ -7,9 +8,11 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { AutoRefresh } from "@/components/auto-refresh";
 import { BatchStatus } from "@/components/tests/batch-status";
+import { RerunButton } from "@/components/tests/rerun-button";
 import { STATE_LABEL, STATE_TEXT, StateMark, shortReason } from "@/components/tests/status";
 import { cx } from "@/components/ui";
-import { dateTime, hostFromUrl, minutesBetween, timeAgo, TRIGGER_LABEL } from "@/lib/format";
+import { WalletIcon } from "@/components/web3-icons";
+import { dateTime, hostFromUrl, minutesBetween, plural, tidy, timeAgo, TRIGGER_LABEL } from "@/lib/format";
 import { requireApp } from "@/lib/session";
 
 type Params = { appId: string; batchId: string };
@@ -44,6 +47,8 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
   ]);
   const rank = new Map(ordered.map((t, i) => [t.id, i]));
   results.sort((a, b) => rank.get(a.test.id)! - rank.get(b.test.id)!);
+  // Worth running again: what didn't pass, less the tests a repair has to write again first.
+  const again = batch.active > 0 ? 0 : results.filter(({ run }) => (run.status === "failed" || run.status === "unverified" || run.status === "stopped") && !run.result?.repairable).length;
 
   return (
     <div className="page flex flex-col gap-8">
@@ -54,10 +59,13 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
           Runs
         </Link>
         <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight text-pretty">
-            {TRIGGER_LABEL[batch.trigger]}
-            {batch.url && <span className="font-normal text-muted-foreground"> against {hostFromUrl(batch.url)}</span>}
-          </h1>
+          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+            <h1 className="min-w-0 text-2xl font-semibold tracking-tight text-pretty">
+              {TRIGGER_LABEL[batch.trigger]}
+              {batch.url && <span className="font-normal text-muted-foreground"> against {hostFromUrl(batch.url)}</span>}
+            </h1>
+            {again > 0 && <RerunButton appId={appId} batchId={batchId} label={again === results.length ? "Run again" : `Run ${plural(again, "test")} again`} />}
+          </div>
           <p className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
             <span title={dateTime(batch.startedAt)}>{timeAgo(batch.startedAt)}</span>
             {batch.finishedAt && (
@@ -74,18 +82,28 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
       <ul className="divide-y rounded-xl border bg-card shadow-xs">
         {results.map(({ run, test }) => {
           const reason = run.result?.reason;
+          // The wallet the run had, or the test's own before the run said.
+          const wallet = run.result?.wallet?.id ?? rowWallet(test);
           return (
             <li key={run.id} className="p-1.5">
               <div className="relative flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-foreground/[0.04]">
                 <StateMark state={run.status} size="lg" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <Link href={`/apps/${appId}/tests/${test.id}?run=${run.id}`} className="truncate font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:underline">
-                    {test.name}
-                  </Link>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Link href={`/apps/${appId}/tests/${test.id}?run=${run.id}`} className="truncate font-medium outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:underline">
+                      {test.name}
+                    </Link>
+                    {wallet !== DEFAULT_WALLET && (
+                      <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                        <WalletIcon wallet={wallet} className="size-3.5" />
+                        {WALLET_NAME[wallet]}
+                      </span>
+                    )}
+                  </span>
                   {reason && (run.status === "failed" || run.status === "unverified") && (
                     <span className={cx("truncate text-xs", run.status === "failed" ? "text-bad" : "text-muted-foreground")}>
                       {run.result?.repairable && "Needs repair · "}
-                      {shortReason(reason, run.status === "failed")}
+                      {tidy(shortReason(reason, run.status === "failed"))}
                     </span>
                   )}
                 </div>

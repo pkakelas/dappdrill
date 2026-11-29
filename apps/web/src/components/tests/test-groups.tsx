@@ -81,6 +81,8 @@ export function GroupHead({
   children: ReactNode;
 }) {
   const [pending, start] = useTransition();
+  const [ungrouping, setUngrouping] = useState(false);
+  const [error, setError] = useState<string>();
   const title = name ?? NO_GROUP;
   const Icon = open ? FolderOpen : Folder;
   return (
@@ -120,7 +122,7 @@ export function GroupHead({
                   Rename
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem disabled={pending} onSelect={() => start(async () => void (await renameGroupAction(appId, name, "")))}>
+                <DropdownMenuItem disabled={pending} onSelect={() => (setError(undefined), setUngrouping(true))}>
                   <Ungroup aria-hidden="true" />
                   Ungroup
                 </DropdownMenuItem>
@@ -130,6 +132,42 @@ export function GroupHead({
         </DropdownMenu>
       </span>
       <ChevronDown aria-hidden="true" className={cx("pointer-events-none -ml-0.5 hidden size-4 shrink-0 text-muted-foreground transition-transform sm:block", open && "rotate-180")} />
+      {/* Asked first: the heading goes for the tests of every wallet, not only the ones listed here. */}
+      {name && (
+        <Dialog open={ungrouping} onOpenChange={(o) => !o && !pending && setUngrouping(false)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Ungroup “{name}”?</DialogTitle>
+              <DialogDescription>Its tests stay as they are, listed under no group, with every wallet they run with. To group them again, select them and move them.</DialogDescription>
+            </DialogHeader>
+            {error && (
+              <p role="alert" className="text-sm text-bad">
+                {error}
+              </p>
+            )}
+            <DialogFooter>
+              <DialogClose asChild>
+                <Button type="button" variant="ghost" disabled={pending}>
+                  Cancel
+                </Button>
+              </DialogClose>
+              <Button
+                type="button"
+                disabled={pending}
+                onClick={() =>
+                  start(async () => {
+                    const r = await renameGroupAction(appId, name, "");
+                    if (r.error) return setError(r.error);
+                    setUngrouping(false);
+                  })
+                }
+              >
+                {pending ? "Ungrouping…" : "Ungroup"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

@@ -691,7 +691,7 @@ const RUNS: [string, number, number, string, string][] = [
   ["Daily run", 14, 0, "6 h ago", "4 min"],
   ["CI · 7c21d08 Fix rewards rounding", 14, 0, "yesterday", "4 min"],
   ["Daily run", 14, 0, "yesterday", "5 min"],
-  ["Run by you", 14, 0, "2 days ago", "4 min"],
+  ["Run by hand", 14, 0, "2 days ago", "4 min"],
   ["Daily run", 14, 0, "2 days ago", "4 min"],
   ["Daily run", 14, 0, "3 days ago", "4 min"],
 ];

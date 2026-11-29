@@ -1,6 +1,6 @@
 import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { LineResult, type DrillEventSink, type Test, type TestResult } from "@dappdrill/core";
+import { LineResult, walletOf, type DrillEventSink, type Test, type TestResult } from "@dappdrill/core";
 import { accountOf, appTests, testRuns, type Db, type TestRunRow } from "@dappdrill/db";
 import type { Engine } from "@dappdrill/engine/fake";
 import type { PgBoss } from "pg-boss";
@@ -85,15 +85,17 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
         const before = running.get(testId);
         const now = { steps: byId.get(testId)!.steps.map((line) => LineResult.parse({ status: "skipped", by: line.by })), frame: before?.frame ?? throttle(FRAME_EVERY_MS, (file: string) => setRun(testId, { liveFrame: file })) };
         running.set(testId, now);
-        progress(testId, { status: "running", ...(before ? {} : { startedAt: new Date() }), result: soFar({ testId, steps: now.steps }) });
+        progress(testId, { status: "running", ...(before ? {} : { startedAt: new Date() }), result: soFar(byId.get(testId)!, now.steps) });
       },
       onLine: (testId, index, line) => {
         const now = testId ? running.get(testId) : undefined;
         if (!testId || !now) return;
         now.steps[index] = line;
-        progress(testId, { result: soFar({ testId, steps: now.steps }) });
+        progress(testId, { result: soFar(byId.get(testId)!, now.steps) });
       },
-      onTest: (result) => {
+      onTest: (ran) => {
+        // The wallet it ran with is kept with the result, said by the engine or not.
+        const result: TestResult = { ...ran, wallet: ran.wallet ?? { id: walletOf(byId.get(ran.testId)!) } };
         done.set(result.testId, result);
         const was = running.get(result.testId);
         running.delete(result.testId);
@@ -116,7 +118,7 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
   }
   await Promise.all(saving);
   await Promise.all([...running.values()].map((r) => r.frame.flush()));
-  await finishLeftovers(db, [...runOf.values()].filter((r) => !done.has(r.testId)), broke);
+  await finishLeftovers(db, [...runOf.values()].filter((r) => !done.has(r.testId)), broke, byId);
 
   await notifyBatch(db, app, batchId, url).catch((e) => log.warn(`notifications failed: ${errorMessage(e)}`));
   // A batch against another deploy says nothing about the app's own tests: nothing is repaired for it.
@@ -124,16 +126,16 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
 }
 
 /** A result for a test still running: the lines done so far. The row's status says it is running. */
-const soFar = (running: { testId: string; steps: LineResult[] }): TestResult => ({ testId: running.testId, outcome: "unverified", steps: running.steps, values: {}, cleanup: [], reset: [], repairable: false, signingReviews: [], rerun: false, durationMs: 0, costUsd: 0 });
+const soFar = (test: Pick<Test, "id" | "wallet">, steps: LineResult[]): TestResult => ({ testId: test.id, wallet: { id: walletOf(test) }, outcome: "unverified", steps, values: {}, cleanup: [], reset: [], repairable: false, signingReviews: [], rerun: false, durationMs: 0, costUsd: 0 });
 
 /**
  * Runs the engine never finished. Stopped when somebody stopped the batch or the worker shut down;
  * Couldn't verify, with why, when our side broke. The lines already done are kept.
  */
-async function finishLeftovers(db: Db, left: TestRunRow[], broke: string | undefined): Promise<void> {
+async function finishLeftovers(db: Db, left: TestRunRow[], broke: string | undefined, byId: Map<string, Test>): Promise<void> {
   if (left.length === 0) return;
   for (const row of await db.select({ id: testRuns.id, testId: testRuns.testId, result: testRuns.result }).from(testRuns).where(inArray(testRuns.id, left.map((r) => r.id)))) {
-    const result: TestResult | null = broke ? { ...(row.result ?? soFar({ testId: row.testId, steps: [] })), outcome: "unverified", reason: `It broke on our side: ${broke}` } : row.result;
+    const result: TestResult | null = broke ? { ...(row.result ?? soFar(byId.get(row.testId) ?? { id: row.testId }, [])), outcome: "unverified", reason: `It broke on our side: ${broke}` } : row.result;
     await db.update(testRuns).set({ status: broke ? "unverified" : "stopped", result, finishedAt: new Date() }).where(eq(testRuns.id, row.id));
   }
 }

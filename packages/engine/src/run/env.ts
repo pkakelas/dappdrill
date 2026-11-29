@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { concat, encodeFunctionData, erc20Abi, keccak256, parseEther, parseUnits, stringToHex, toHex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
-import { chainInfo, fundText, missingChainLine, nowIso, shortAddress, type ChainConfig, type DrillEvent, type DrillEventSink, type DrillTarget, type Fund } from "@dappdrill/core";
+import { chainInfo, DEFAULT_WALLET, fundText, missingChainLine, nowIso, shortAddress, type ChainConfig, type DrillEvent, type DrillEventSink, type DrillTarget, type Fund, type WalletId } from "@dappdrill/core";
 import { createLlm } from "../agent/index.js";
 import { openInbox } from "../inbox/index.js";
 import { detectChains, startChains } from "../runtime.js";
@@ -22,6 +22,8 @@ export interface Env {
   readonly reviewer: SigningReviewer;
   readonly inbox?: Inbox;
   readonly headless: boolean;
+  /** The wallet every session of this call runs with. */
+  readonly wallet: WalletId;
   /** Wraps the caller's sink: cost events carry the running total of every model used here. */
   readonly sink: DrillEventSink;
   /** Looks around an app, and takes the second look at a test that fails (Opus by default). */
@@ -41,7 +43,7 @@ const FALLBACK_CHAIN = 1;
 /** How long a payment to a new account gets to be mined. */
 const FUNDED_WITHIN_MS = 120_000;
 
-export async function openEnv(input: DrillTarget, sink: DrillEventSink, opts: { headless?: boolean; signal?: AbortSignal; fundChains?: number[] }): Promise<Env> {
+export async function openEnv(input: DrillTarget, sink: DrillEventSink, opts: { headless?: boolean; wallet?: WalletId; signal?: AbortSignal; fundChains?: number[] }): Promise<Env> {
   const stopIfAborted = () => opts.signal?.throwIfAborted();
   const headless = opts.headless ?? true;
   const llms: Llm[] = [];
@@ -97,6 +99,7 @@ export async function openEnv(input: DrillTarget, sink: DrillEventSink, opts: { 
     reviewer: createSigningReviewer({ etherscanApiKey: process.env.ETHERSCAN_API_KEY, cacheDir: process.env.DAPPDRILL_CACHE_DIR ?? path.join(os.homedir(), ".cache", "dappdrill") }),
     inbox,
     headless,
+    wallet: opts.wallet ?? DEFAULT_WALLET,
     sink: wrapped,
     thinkLlm() {
       if (!think) llms.push((think = createLlm()));

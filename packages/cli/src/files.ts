@@ -1,7 +1,7 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { z } from "zod";
-import { ChainConfig, DrillTarget, Suite, chainInfo, parseFixedResponse, parseStorageEntry, type Note, type Test } from "@dappdrill/core";
+import { ChainConfig, DrillTarget, Suite, WALLET_NAME, WalletId, chainInfo, parseFixedResponse, parseStorageEntry, type Note, type Test } from "@dappdrill/core";
 
 export class UsageError extends Error {}
 
@@ -11,7 +11,8 @@ export const TESTS_FILE = ".dappdrill/tests.json";
 /**
  * The tests file `make` writes, `run` reads and `repair` writes again: commit it, run it in CI. It is
  * the app's suite (the setup, the notes, what may be signed, the tests) with where the app is and what
- * a run starts from.
+ * a run starts from. A test runs with the DappDrill wallet unless it says another ("wallet": "rabby"), and
+ * `wallets` holds the setup and the reset of a wallet that gets into the app its own way.
  */
 export const TestsFile = Suite.extend({
   url: z.string().url(),
@@ -85,6 +86,13 @@ export function parseChain(spec: string): ChainConfig {
   const rpcUrl = rpc || known?.rpcUrl;
   if (!rpcUrl) throw new UsageError(`Chain ${id} is not one we know; pass its RPC: --chain ${id}=https://…`);
   return { id, name: known?.name, rpcUrl };
+}
+
+/** --wallet rabby: the wallet every test runs with, in place of its own. */
+export function parseWallet(value: string): WalletId {
+  const wallet = WalletId.safeParse(value);
+  if (!wallet.success) throw new UsageError(`Bad --wallet "${value}": expected one of ${WalletId.options.map((w) => `${w} (${WALLET_NAME[w]})`).join(", ")}`);
+  return wallet.data;
 }
 
 /** --account new|kept */

@@ -1,15 +1,19 @@
 "use client";
 
-import { Group, Play, Trash2, Wrench, X } from "lucide-react";
+import { Group, Play, Trash2, Wallet, Wrench, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
-import { deleteTestsAction, repairTestsAction, runAgainstUrlAction, runTestsAction } from "@/actions/tests";
+import { addCopiesAction, deleteTestsAction, repairTestsAction, runAgainstUrlAction, runTestsAction } from "@/actions/tests";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { plural } from "@/lib/format";
+import { walletsLeft } from "@/lib/wallets";
 import type { TestItem } from "./test-item";
+import { ANOTHER_WALLET, WalletItems } from "./wallet-picker";
 
-export type Picked = Pick<TestItem, "id" | "name" | "stands" | "group">;
+export type Picked = Pick<TestItem, "id" | "name" | "stands" | "group" | "has">;
 
 /** What a dialog was last opened for, so its words stay as they were while it closes. */
 function useLast<T>(value: T | undefined): T | undefined {
@@ -25,6 +29,7 @@ function useLast<T>(value: T | undefined): T | undefined {
 export function SelectionBar({ appId, picked, more, onAll, onClear, onDelete, onMove }: { appId: string; picked: Picked[]; more: number; onAll: () => void; onClear: () => void; onDelete: () => void; onMove: () => void }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState<string>();
+  const router = useRouter();
   const ids = picked.map((t) => t.id);
   const broken = picked.filter((t) => t.stands === "repair").map((t) => t.id);
   return (
@@ -72,6 +77,30 @@ export function SelectionBar({ appId, picked, more, onAll, onClear, onDelete, on
             Repair{broken.length < picked.length ? ` ${broken.length}` : ""}
           </Button>
         )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="ghost" size="sm" disabled={pending}>
+              <Wallet aria-hidden="true" />
+              {ANOTHER_WALLET}
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="center" side="top" className="min-w-44">
+            <WalletItems
+              left={walletsLeft(picked.map((t) => t.has))}
+              none={picked.length === 1 ? undefined : "Each has a copy for every wallet."}
+              onPick={(wallet) =>
+                start(async () => {
+                  const r = await addCopiesAction(appId, ids, wallet);
+                  setError(r.error);
+                  if (r.error) return;
+                  onClear();
+                  // The copies are listed under their wallet, so that is where the list goes.
+                  router.push(`/apps/${appId}?wallet=${wallet}`);
+                })
+              }
+            />
+          </DropdownMenuContent>
+        </DropdownMenu>
         <Button type="button" variant="ghost" size="sm" disabled={pending} onClick={onMove}>
           <Group aria-hidden="true" />
           Group
@@ -103,7 +132,11 @@ export function DeleteTests({ appId, tests: asked, onClose, onDone }: { appId: s
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{one ? "Delete this test?" : `Delete ${plural(tests?.length ?? 0, "test")}?`}</DialogTitle>
-          <DialogDescription>{one ? `“${one.name}” and its results go.` : "Their results go with them."} This can&apos;t be undone.</DialogDescription>
+          <DialogDescription>
+            {one ? `“${one.name}” and its results go.` : "Their results go with them."}
+            {/* Deleting takes the test of this wallet only, which the list doesn't show. */}
+            {tests?.some((t) => t.has.length > 1) && (one ? " The same test with other wallets stays." : " The same tests with other wallets stay.")} This can&apos;t be undone.
+          </DialogDescription>
         </DialogHeader>
         <DialogFooter>
           <DialogClose asChild>

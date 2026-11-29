@@ -1,9 +1,9 @@
-import { chainName, shortAddress, type WalletProfileId } from "@dappdrill/core";
+import { chainName, shortAddress, WALLET_NAME, type WalletProfileId } from "@dappdrill/core";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cx } from "@/components/ui";
-import { ChainIcon, WALLET_NAME, WalletIcon } from "@/components/web3-icons";
+import { ChainIcon, WalletIcon } from "@/components/web3-icons";
 import { hostFromUrl } from "@/lib/format";
 import { AppIcon } from "./app-icon";
 
@@ -65,7 +65,7 @@ export function AppHeader({
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-t pt-5 sm:flex sm:flex-wrap sm:gap-x-10">
         {wallet && (
-          <Fact label="Wallet">
+          <Fact label="Wallet listed as" href={settings("listed-as")} title="The name the DappDrill wallet goes by in your app">
             <WalletIcon wallet={wallet} className="size-4" />
             {WALLET_NAME[wallet]}
           </Fact>
