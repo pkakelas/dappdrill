@@ -15,6 +15,7 @@
     "@dappdrill/core": "workspace:*",
     "@dappdrill/engine": "workspace:*",
     "commander": "^15.0.0",
+    "esbuild": "^0.28.2",
     "tsx": "^4.23.15",
     "zod": "^4.6.7"
   }
