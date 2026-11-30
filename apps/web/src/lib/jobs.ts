@@ -11,6 +11,7 @@
  * stored path is relative to that directory. The web serves them at /api/artifacts/<kind>/<id>/<path>.
  */
 import "server-only";
+import { databaseTls } from "@dappdrill/db";
 import { PgBoss } from "pg-boss";
 
 export interface JobPayloads {
@@ -27,7 +28,7 @@ const g = globalThis as unknown as { __ddBoss?: Promise<PgBoss>; __ddQueues?: Se
 
 function boss(): Promise<PgBoss> {
   g.__ddBoss ??= (async () => {
-    const b = new PgBoss({ connectionString: process.env.DATABASE_URL!, max: 3, supervise: false, schedule: false });
+    const b = new PgBoss({ connectionString: process.env.DATABASE_URL!, ssl: databaseTls(), max: 3, supervise: false, schedule: false });
     b.on("error", (err) => console.error("[pg-boss]", err));
     await b.start();
     return b;

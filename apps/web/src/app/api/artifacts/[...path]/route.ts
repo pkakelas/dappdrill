@@ -2,25 +2,11 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { Readable } from "node:stream";
-import { apps, db, makes, member, testRuns } from "@dappdrill/db";
+import { ARTIFACT_TYPES, apps, db, makes, member, testRuns } from "@dappdrill/db";
 import { and, eq } from "drizzle-orm";
+import { remoteArtifact } from "@/lib/artifact-store";
 import { env } from "@/lib/env";
 import { getSession } from "@/lib/session";
-
-const TYPES: Record<string, string> = {
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".gif": "image/gif",
-  ".webm": "video/webm",
-  ".mp4": "video/mp4",
-  ".json": "application/json",
-  ".txt": "text/plain; charset=utf-8",
-  ".log": "text/plain; charset=utf-8",
-  ".zip": "application/zip",
-  ".html": "text/plain; charset=utf-8", // never render stored HTML on our origin
-};
 
 async function appIdFor(kind: string, id: string): Promise<string | undefined> {
   const d = db();
@@ -40,7 +26,7 @@ async function allowed(appId: string): Promise<boolean> {
   return Boolean(row);
 }
 
-/** Serves ARTIFACTS_DIR/<kind>/<id>/<path> to members of the app's organization. */
+/** Serves ARTIFACTS_DIR/<kind>/<id>/<path> to members of the app's organization, or sends them on to the worker that has it. */
 export async function GET(req: Request, { params }: { params: Promise<{ path: string[] }> }) {
   const { path } = await params;
   const [kind, id, ...rest] = path;
@@ -48,6 +34,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
 
   const appId = await appIdFor(kind, id);
   if (!appId || !(await allowed(appId))) return new Response("Not found", { status: 404 });
+
+  const remote = remoteArtifact([kind, id, ...rest].join("/"));
+  if (remote) return new Response(null, { status: 302, headers: { Location: remote, "Cache-Control": "private, max-age=300" } });
 
   const root = resolve(env.artifactsDir, kind, id);
   const file = resolve(root, ...rest);
@@ -57,7 +46,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ path: st
   if (!info?.isFile()) return new Response("Not found", { status: 404 });
 
   const headers = new Headers({
-    "Content-Type": TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
+    "Content-Type": ARTIFACT_TYPES[extname(file).toLowerCase()] ?? "application/octet-stream",
     "Accept-Ranges": "bytes",
     "Cache-Control": "private, max-age=300",
     "X-Content-Type-Options": "nosniff",

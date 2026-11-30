@@ -8,6 +8,7 @@ import { scheduleTick } from "./jobs/schedule.js";
 import { runTestBatch } from "./jobs/tests.js";
 import { errorMessage, logger } from "./log.js";
 import { createBoss, QUEUES, type MakeJob, type RepairJob, type ScheduleTickJob, type TestsJob } from "./queues.js";
+import { serveArtifacts } from "./serve.js";
 
 const log = logger("worker");
 const SHUTDOWN_GRACE_MS = 30_000;
@@ -32,11 +33,13 @@ async function main() {
   await boss.work<RepairJob>(QUEUES.repair, { localConcurrency: config.makeConcurrency }, each((d, s) => runRepair(db, engine, boss, d.repairId, s)));
   await boss.work<ScheduleTickJob>(QUEUES.scheduleTick, each((d) => scheduleTick(db, boss, d?.at)));
   await boss.schedule(QUEUES.scheduleTick, "* * * * *");
+  if (config.artifactsPort) serveArtifacts(config.artifactsRoot, config.artifactsPort);
 
   log.info(
     `ready: ${process.env.DAPPDRILL_FAKE_ENGINE === "1" ? "fake" : "real"} engine, ` +
       `concurrency makes ${config.makeConcurrency} / test batches ${config.testsConcurrency}, ` +
-      `artifacts in ${config.artifactsRoot}`,
+      `artifacts in ${config.artifactsRoot}` +
+      (config.artifactsPort ? `, served on port ${config.artifactsPort}` : ""),
   );
 
   let stopping = false;

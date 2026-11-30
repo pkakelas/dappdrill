@@ -28,4 +28,6 @@ export const config = {
   /** Apps whose tests are being made at once, and as many again being repaired. On new accounts an app makes up to three tests side by side, each in its own browser. */
   makeConcurrency: int("DAPPDRILL_MAKE_CONCURRENCY", 1),
   stopPollMs: int("DAPPDRILL_STOP_POLL_MS", 2000),
+  /** Set when the web app runs on another machine: the artifacts are served on this port by signed link (serve.ts). */
+  artifactsPort: int("DAPPDRILL_ARTIFACTS_PORT", 0) || undefined,
 };

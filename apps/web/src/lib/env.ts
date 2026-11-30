@@ -24,4 +24,6 @@ export const env = {
   googleEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
   /** ARTIFACTS_DIR is relative to the repo root, like every other path in .env. */
   artifactsDir: isAbsolute(artifacts) ? artifacts : resolve(repoRoot(), artifacts),
+  /** Where the worker serves its artifacts when it runs on another machine (the web on Vercel); unset, they are read off ARTIFACTS_DIR. */
+  artifactsUrl: process.env.ARTIFACTS_URL?.replace(/\/+$/, "") || undefined,
 };

@@ -1,0 +1,141 @@
+# The engine's server: the worker on a virtual display, and Postgres, which the web app on Vercel reaches over TLS.
+# The worker serves its artifacts over HTTPS to the web app. Sized for 8 GB of RAM: one suite at a time, three
+# browsers each. How to set it up: deploy/README.md. Settings come from deploy/.env (start from deploy/env.example).
+#
+#   cd deploy && docker compose up -d --build
+
+x-logs: &logs
+  logging:
+    driver: json-file
+    options: { max-size: "20m", max-file: "3" }
+
+x-worker: &worker
+  <<: *logs
+  image: dappdrill-worker
+  env_file: .env
+  environment: &worker-env
+    DATABASE_URL: postgres://dappdrill:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/dappdrill
+    ARTIFACTS_DIR: /app/data/artifacts
+    DAPPDRILL_ARTIFACTS_PORT: "8080"
+  volumes:
+    - artifacts:/app/data
+
+services:
+  # The database's TLS certificate, made once for ENGINE_DOMAIN and good for ten years. The web app checks the
+  # server against it (DATABASE_CA on Vercel): `docker compose exec db cat /certs/server.crt` prints it.
+  db-cert:
+    image: alpine:3
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - |
+        [ -f /certs/server.crt ] && exit 0
+        apk add --no-cache openssl >/dev/null
+        openssl req -x509 -newkey rsa:2048 -nodes -days 3650 -subj "/CN=$$DOMAIN" -addext "subjectAltName=DNS:$$DOMAIN" \
+          -keyout /certs/server.key -out /certs/server.crt
+        chown 70:70 /certs/server.key /certs/server.crt && chmod 600 /certs/server.key
+    environment:
+      DOMAIN: ${ENGINE_DOMAIN:?set ENGINE_DOMAIN in deploy/.env}
+    volumes:
+      - dbcerts:/certs
+
+  # Open to the internet on 5432, for the web app on Vercel (which has no fixed address): TLS, and a long password.
+  db:
+    <<: *logs
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dappdrill
+      POSTGRES_DB: dappdrill
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - max_connections=100
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/server.crt
+      - -c
+      - ssl_key_file=/certs/server.key
+    ports: ["5432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - dbcerts:/certs:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "dappdrill"]
+      interval: 5s
+      retries: 20
+    depends_on:
+      db-cert: { condition: service_completed_successfully }
+
+  # Applies the database migrations, then exits. The worker starts once it has.
+  migrate:
+    <<: *worker
+    restart: "no"
+    entrypoint: ["tini", "--"]
+    command: ["corepack", "pnpm", "db:migrate"]
+    depends_on:
+      db: { condition: service_healthy }
+
+  worker:
+    <<: *worker
+    build: { context: .., dockerfile: Dockerfile.worker }
+    restart: unless-stopped
+    # Each browser on the virtual display uses shared memory.
+    shm_size: 2gb
+    # Lets jobs record why they stopped before the container goes.
+    stop_grace_period: 60s
+    environment:
+      <<: *worker-env
+      DAPPDRILL_TESTS_CONCURRENCY: ${DAPPDRILL_TESTS_CONCURRENCY:-1}
+      DAPPDRILL_AT_ONCE: ${DAPPDRILL_AT_ONCE:-3}
+      DAPPDRILL_MAKE_CONCURRENCY: ${DAPPDRILL_MAKE_CONCURRENCY:-1}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  # HTTPS for ENGINE_DOMAIN, with a certificate from Let's Encrypt, in front of the worker's artifact links.
+  # The domain's A record must point at this server, and ports 80 and 443 must be open.
+  caddy:
+    <<: *logs
+    image: caddy:2-alpine
+    restart: unless-stopped
+    command: ["caddy", "reverse-proxy", "--from", "${ENGINE_DOMAIN}", "--to", "worker:8080"]
+    ports: ["80:80", "443:443"]
+    volumes:
+      - caddy:/data
+    depends_on: [worker]
+
+  # Every night: a dump of the database (the last 14 kept), and the artifacts of runs and makes older than
+  # ARTIFACTS_KEEP_DAYS deleted. Their results stay; only the videos, screenshots and traces go.
+  nightly:
+    <<: *logs
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      KEEP_DAYS: ${ARTIFACTS_KEEP_DAYS:-30}
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        while true; do
+          sleep 86400
+          pg_dump -h db -U dappdrill -Fc -n public -n drizzle dappdrill > /backups/dappdrill-$$(date +%F).dump && echo "backed up"
+          ls -1t /backups/*.dump | tail -n +15 | xargs -r rm --
+          find /data/artifacts -mindepth 2 -maxdepth 2 -type d -mtime +$$KEEP_DAYS -exec rm -rf {} + && echo "old artifacts removed"
+        done
+    volumes:
+      - backups:/backups
+      - artifacts:/data
+    depends_on:
+      db: { condition: service_healthy }
+
+volumes:
+  pgdata:
+  dbcerts:
+  artifacts:
+  backups:
+  caddy:

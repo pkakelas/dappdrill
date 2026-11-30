@@ -1,5 +1,3 @@
-import { readdir, stat } from "node:fs/promises";
-import path from "node:path";
 import type { Tried } from "@dappdrill/core";
 import { db, makes } from "@dappdrill/db";
 import { and, desc, eq, inArray } from "drizzle-orm";
@@ -13,8 +11,8 @@ import { LINE_LABEL, LINE_STATE, StateMark } from "@/components/tests/status";
 import { StatusNote, TestStatus } from "@/components/tests/test-status";
 import { cx } from "@/components/ui";
 import { Button } from "@/components/ui/button";
+import { listArtifacts } from "@/lib/artifact-store";
 import { artifactUrl } from "@/lib/artifacts";
-import { env } from "@/lib/env";
 import { plural, timeAgo } from "@/lib/format";
 import { goalGroups, sinceLook } from "@/lib/open-goals";
 import { requireApp } from "@/lib/session";
@@ -45,19 +43,9 @@ async function load({ appId, makeId, n }: Params) {
 
 /** The newest recording of the goal: its last run, else its first try. Older makes kept no note of it, so it is read off the folder. */
 async function recording(makeId: string, n: number): Promise<string | undefined> {
-  const dir = path.join(env.artifactsDir, "makes", makeId, `make-${n}`);
-  for (const sub of ["videos", "draft/videos"]) {
-    const files = await readdir(path.join(dir, sub)).catch(() => []);
-    const dated = await Promise.all(
-      files
-        .filter((f) => f.endsWith(".webm"))
-        .map(async (f) => ({
-          f,
-          at: (await stat(path.join(dir, sub, f))).mtimeMs,
-        })),
-    );
-    const newest = dated.sort((a, b) => b.at - a.at)[0];
-    if (newest) return `make-${n}/${sub}/${newest.f}`;
+  for (const sub of [`make-${n}/videos`, `make-${n}/draft/videos`]) {
+    const newest = (await listArtifacts(`makes/${makeId}/${sub}`)).filter((f) => f.name.endsWith(".webm")).sort((a, b) => b.at - a.at)[0];
+    if (newest) return `${sub}/${newest.name}`;
   }
 }
 
