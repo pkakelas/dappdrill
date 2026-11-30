@@ -50,7 +50,7 @@ export function AppHeader({
   return (
     <header className="flex flex-col gap-5">
       <div className="flex items-center gap-3.5">
-        <AppIcon appId={appId} name={name} className="size-11 rounded-xl text-lg" />
+        <AppIcon appId={appId} name={name} site={hostFromUrl(url)} className="size-11 rounded-xl text-lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h1 className="truncate text-xl font-semibold tracking-tight">{name}</h1>
           <a href={url} target="_blank" rel="noreferrer" className="inline-flex w-fit max-w-full items-center gap-1 text-sm text-muted-foreground hover:text-foreground">

@@ -1,3 +1,5 @@
+import { getDomain } from "tldts";
+
 export type SiteInfo = {
   url: string;
   name?: string;
@@ -52,8 +54,20 @@ function webUrl(href: string | undefined, base: string): string | undefined {
   }
 }
 
-/** What a site says about itself, or undefined if nothing answers. A site that turns us away still counts as found. */
-export async function readSite(url: string): Promise<SiteInfo | undefined> {
+/**
+ * The sites above one, nearest first, down to the name its owner registered: app.example.org and example.org for
+ * testnet.app.example.org. None for an address, or for a name on shared hosting, where the site above is the host's.
+ */
+function sitesAbove(url: string): string[] {
+  const { hostname } = new URL(url);
+  const domain = getDomain(hostname, { allowPrivateDomains: true });
+  if (!domain || !hostname.endsWith(`.${domain}`)) return [];
+  const labels = hostname.slice(0, -domain.length - 1).split(".");
+  return labels.map((_, i) => `https://${[...labels.slice(i + 1), domain].join(".")}/`);
+}
+
+/** What a site says about itself, and whether it answered or turned us away; undefined if nothing answers. */
+async function read(url: string): Promise<{ site: SiteInfo; answered: boolean } | undefined> {
   try {
     const res = await fetch(url, {
       headers: { accept: "text/html", "user-agent": "Mozilla/5.0 (compatible; DappDrill)" },
@@ -62,7 +76,7 @@ export async function readSite(url: string): Promise<SiteInfo | undefined> {
     const fallback = { url: res.url, icon: webUrl("/favicon.ico", res.url) };
     if (!res.ok) {
       await res.body?.cancel();
-      return { ...fallback, framable: false };
+      return { site: { ...fallback, framable: false }, answered: false };
     }
 
     const html = (res.headers.get("content-type") ?? "").includes("html") ? await readHead(res) : "";
@@ -74,15 +88,32 @@ export async function readSite(url: string): Promise<SiteInfo | undefined> {
     const color = content("theme-color");
 
     return {
-      url: res.url,
-      name: content("og:site_name", "application-name") ?? (title ? decode(title) || undefined : undefined),
-      description: content("description", "og:description"),
-      icon: webUrl(icon(/apple-touch-icon/i) ?? icon(/\bicon\b/i), res.url) ?? fallback.icon,
-      image: webUrl(content("og:image", "twitter:image"), res.url),
-      color: color && BRAND_COLOR.test(color) ? color : undefined,
-      framable: allowsFraming(res.headers),
+      site: {
+        url: res.url,
+        name: content("og:site_name", "application-name") ?? (title ? decode(title) || undefined : undefined),
+        description: content("description", "og:description"),
+        icon: webUrl(icon(/apple-touch-icon/i) ?? icon(/\bicon\b/i), res.url) ?? fallback.icon,
+        image: webUrl(content("og:image", "twitter:image"), res.url),
+        color: color && BRAND_COLOR.test(color) ? color : undefined,
+        framable: allowsFraming(res.headers),
+      },
+      answered: true,
     };
   } catch {
     return undefined;
   }
+}
+
+/**
+ * What a site says about itself, or undefined if nothing answers. A site that turns us away (a bot check, a login)
+ * still counts as found; its icon is turned away with it, so the nearest site above it that answers lends its own.
+ */
+export async function readSite(url: string): Promise<SiteInfo | undefined> {
+  const own = await read(url);
+  if (!own || own.answered) return own?.site;
+  for (const above of sitesAbove(own.site.url)) {
+    const found = await read(above);
+    if (found?.answered) return { ...own.site, icon: found.site.icon };
+  }
+  return own.site;
 }
