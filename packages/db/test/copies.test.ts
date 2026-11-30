@@ -8,7 +8,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { newId, type Action, type SuiteSettings } from "@dappdrill/core";
 import { createDb } from "../src/client.js";
 import { apps, organization, tests } from "../src/schema/index.js";
-import { addCopies, addTest, appTests, nameTests, takeOriginalSteps, withCopies, type Conn } from "../src/tests.js";
+import { addCopies, addTest, appTests, nameTests, setTestWith, takeOriginalSteps, withCopies, type Conn } from "../src/tests.js";
 
 const url = process.env.DAPPDRILL_TEST_DATABASE_URL;
 const db = url ? createDb(url) : undefined;
@@ -123,6 +123,43 @@ describe.skipIf(!db)("a test and its copies", () => {
       const [left] = await tx.select().from(tests).where(eq(tests.id, copy!.id));
       expect(left).toMatchObject({ wallet: "rabby", variantOf: null });
       expect(await takeOriginalSteps(tx, copy!.id)).toBe(false);
+    });
+  });
+});
+
+describe.skipIf(!db)("setTestWith", () => {
+  const settingsOf = async (tx: Conn, appId: string) => (await tx.select({ settings: apps.settings }).from(apps).where(eq(apps.id, appId)))[0]!.settings;
+  const connectTest = (tx: Conn, appId: string) => addTest(tx, appId, { id: "", name: "Connect the wallet", goal: "A user connects.", startPath: "/", values: {}, steps: [connect], cleanup: [] });
+
+  it("copies for a wallet ticked the tests that have to do with the wallet, once", async () => {
+    await withApp(async (tx, app) => {
+      const connected = await connectTest(tx, app.id);
+      const { made, deleted } = await setTestWith(tx, app.id, ["rabby"]);
+      expect(made.map((t) => [t.variantOf, t.wallet])).toEqual([[connected, "rabby"]]);
+      expect(deleted).toBe(0);
+      expect((await settingsOf(tx, app.id)).testWith).toEqual(["rabby"]);
+      expect(await setTestWith(tx, app.id, ["rabby"])).toEqual({ made: [], deleted: 0 });
+    });
+  });
+
+  it("deletes every test of a wallet unticked, one whose original is gone too, and leaves wallets copied one by one", async () => {
+    await withApp(async (tx, app) => {
+      await connectTest(tx, app.id);
+      await setTestWith(tx, app.id, ["rabby"]);
+      await addCopies(tx, app.id, [app.withdraw], "rabby");
+      await tx.delete(tests).where(eq(tests.id, app.withdraw));
+      await addCopies(tx, app.id, [app.deposit], "trust");
+      expect(await setTestWith(tx, app.id, [])).toMatchObject({ made: [], deleted: 2 });
+      expect((await appTests(tx, app.id)).map((t) => t.wallet ?? "builtin").sort()).toEqual(["builtin", "builtin", "trust"]);
+      expect((await settingsOf(tx, app.id)).testWith).toBeUndefined();
+    });
+  });
+
+  it("is what a make's copy goes by when it asks for the wallets ticked now", async () => {
+    await withApp(async (tx, app) => {
+      expect(await addCopies(tx, app.id, [app.deposit], "rabby", { ifTestedWith: true })).toEqual([]);
+      await setTestWith(tx, app.id, ["rabby"]);
+      expect(await addCopies(tx, app.id, [app.deposit], "rabby", { ifTestedWith: true })).toHaveLength(1);
     });
   });
 });

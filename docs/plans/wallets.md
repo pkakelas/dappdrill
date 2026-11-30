@@ -167,8 +167,11 @@ the others. Making tests stays with the default wallet.
   - A test's page: a switcher between the test and its copies with each one's status, and the wallets
     still to add. A copy's menu: "Take the original's steps again".
   - Renaming a test or moving it to another group takes its copies along.
-  - Settings: "Listed in your app as" (one brand, where there were checkboxes that only the first of
-    counted), and the setup of each wallet that has its own.
+  - New app and Settings: "Test with", the DappDrill wallet and a chip per real wallet (`AppSettings.testWith`).
+    Ticking one copies the tests that have to do with the wallet, and the make copies those it keeps later;
+    unticking one deletes its copies, said before Save. Settings shows a wallet ticked whose tests were copied
+    one by one too. The brand the DappDrill wallet is listed as is one line under the chips, in Settings only.
+    Then the setup of each wallet that has its own.
   - Runs: the wallet beside the name of a test that isn't the default's.
 - `packages/cli`: a test in the file may say `"wallet": "rabby"`; `--wallet` on `run` and `repair`.
 - `packages/engine/src/fake`: results carry the wallet, repairs answer in the new shape.

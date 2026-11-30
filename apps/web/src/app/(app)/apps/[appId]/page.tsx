@@ -1,4 +1,4 @@
-import { chainInfo, chainName, DEFAULT_WALLET, formatUnitsPlain, WALLET_NAME, WalletId, type ChainConfig } from "@dappdrill/core";
+import { chainInfo, chainName, DEFAULT_WALLET, formatUnitsPlain, WALLET_NAME, WalletId, type ChainConfig, usesWallet } from "@dappdrill/core";
 import { accountOf, appTests, db, latestRuns, makes, recentOutcomes, rowWallet, settledRuns } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
@@ -26,7 +26,6 @@ import { readSite } from "@/lib/site";
 import { goalGroups, sinceLook } from "@/lib/open-goals";
 import { requireApp, type App } from "@/lib/session";
 import { startChoices } from "@/lib/starts";
-import { usesWallet } from "@/lib/wallets";
 
 /** The tab's title says where the work is, for someone who left the page open and went elsewhere. */
 export async function generateMetadata({ params }: { params: Promise<{ appId: string }> }): Promise<Metadata> {
@@ -84,7 +83,9 @@ export default async function AppPage({ params, searchParams }: { params: Promis
   const lastRun = [...settled.values()].reduce<Date | undefined>((at, r) => (r.finishedAt && (!at || r.finishedAt > at) ? r.finishedAt : at), undefined);
   const listed = [...tests].sort((a, b) => Number(ready.has(b.id)) - Number(ready.has(a.id)) || STANDS_ORDER.indexOf(stands.get(a.id)!) - STANDS_ORDER.indexOf(stands.get(b.id)!));
   const families = familyWallets(tests);
-  const items = listed.map((t) => testItem({ test: t, read: reads.get(t.id)!, stands: stands.get(t.id)!, settled: settled.get(t.id), latest: latest.get(t.id), recent: outcomes.get(t.id) ?? [], fresh: fresh.has(t.id), has: families.get(t.variantOf ?? t.id)! }));
+  const items = listed.map((t) =>
+    testItem({ test: t, read: reads.get(t.id)!, stands: stands.get(t.id)!, settled: settled.get(t.id), latest: latest.get(t.id), recent: outcomes.get(t.id) ?? [], fresh: fresh.has(t.id), has: families.get(t.variantOf ?? t.id)! }),
+  );
   // The wallets the app's tests run with, the default first: with more than one, the list shows each test's and can be narrowed to one.
   const wallets = WalletId.options.filter((w) => tests.some((t) => rowWallet(t) === w));
   const narrowedTo = WalletId.safeParse(asked).data;
@@ -207,7 +208,9 @@ export default async function AppPage({ params, searchParams }: { params: Promis
 
             {toRepair && (
               <Need
-                title={broken > 0 ? `${plural(broken, "test")} can't run until ${broken === 1 ? "it is" : "they're"} repaired` : everyTest ? "No test can run until the setup is recorded" : `Tests with ${startNames} can't run until their setup is recorded`}
+                title={
+                  broken > 0 ? `${plural(broken, "test")} can't run until ${broken === 1 ? "it is" : "they're"} repaired` : everyTest ? "No test can run until the setup is recorded" : `Tests with ${startNames} can't run until their setup is recorded`
+                }
                 actions={<RepairButton appId={appId} label="Repair" />}
                 below={
                   notRepaired.length > 0 && (
@@ -225,8 +228,12 @@ export default async function AppPage({ params, searchParams }: { params: Promis
                 }
               >
                 <p>
-                  {broken > 0 ? "Your app changed, or a step was edited, so a recorded step no longer fits the page." : everyTest ? "A step every test starts with isn't recorded yet." : `A step the tests with ${startNames} start with isn't recorded yet.`} A repair does the steps in the browser again, records them, and runs the
-                  tests once.{notRepaired.length > 0 && " The last repair couldn't fix these:"}
+                  {broken > 0
+                    ? "Your app changed, or a step was edited, so a recorded step no longer fits the page."
+                    : everyTest
+                      ? "A step every test starts with isn't recorded yet."
+                      : `A step the tests with ${startNames} start with isn't recorded yet.`}{" "}
+                  A repair does the steps in the browser again, records them, and runs the tests once.{notRepaired.length > 0 && " The last repair couldn't fix these:"}
                 </p>
               </Need>
             )}
@@ -252,7 +259,7 @@ export default async function AppPage({ params, searchParams }: { params: Promis
             now={Date.now()}
             lastRun={lastRun && timeAgo(lastRun)}
             fresh={fresh.size}
-            add={<AddTest appId={appId} starts={startChoices(app)} wallets={wallets} groups={[...new Set(tests.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b))} box />}
+            add={<AddTest appId={appId} starts={startChoices(app)} wallets={[...wallets, ...(app.settings.testWith ?? [])]} groups={[...new Set(tests.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b))} box />}
           />
         ) : (
           !make && <Start appId={appId} url={app.url} site={(await readSite(app.url)) ?? { url: app.url, framable: false }} wallet={app.settings.wallets[0]} chainId={chain?.id} canMake={manage} starts={startChoices(app)} />

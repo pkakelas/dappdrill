@@ -3,7 +3,7 @@
  * Anything that needs a job returns ids; the caller sends the job.
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
-import { DEFAULT_WALLET, linesForWallet, newId, setupForWallet, Suite, Test, WalletId, withStart, type Fault, type LineResult, type Verdict, type WalletProfileId } from "@dappdrill/core";
+import { DEFAULT_WALLET, linesForWallet, newId, setupForWallet, Suite, Test, usesWallet, WalletId, WalletProfileId, withStart, type Fault, type LineResult, type Verdict } from "@dappdrill/core";
 import type { Db } from "./client.js";
 import { apps, makes, testRuns, tests, type RepairState, type RunStatus, type Trigger } from "./schema/app.js";
 
@@ -33,7 +33,19 @@ export const isMake = sql`${makes.state} -> 'repair' is null`;
 
 /** The row as the engine's test. Its id is the row's. */
 export function testOf(t: TestRow): Test {
-  return Test.parse({ id: t.id, name: t.name, goal: t.goal, details: t.details ?? undefined, group: t.group ?? undefined, startPath: t.startPath, values: t.values, steps: t.steps, cleanup: t.cleanup, fund: t.fund ?? undefined, wallet: t.wallet ?? undefined });
+  return Test.parse({
+    id: t.id,
+    name: t.name,
+    goal: t.goal,
+    details: t.details ?? undefined,
+    group: t.group ?? undefined,
+    startPath: t.startPath,
+    values: t.values,
+    steps: t.steps,
+    cleanup: t.cleanup,
+    fund: t.fund ?? undefined,
+    wallet: t.wallet ?? undefined,
+  });
 }
 
 /** The wallet the test runs with. */
@@ -94,18 +106,30 @@ const taken = (t: TestRow, wallet: WalletId, listedAs: WalletProfileId) => ({
  * lines with the wallet's name, to record in the repair its first run asks for, as are the copy's own lines
  * that name the default's brand. Returns the copies made.
  */
-export async function addCopies(db: Conn, appId: string, testIds: string[], wallet: WalletId): Promise<TestRow[]> {
+export async function addCopies(db: Conn, appId: string, testIds: string[], wallet: WalletId, { ifTestedWith = false } = {}): Promise<TestRow[]> {
   const asked = WalletId.parse(wallet);
   return db.transaction(async (tx) => {
     // Locked first, so two of these side by side make each copy once and the app's setup for the wallet once.
     const [app] = await tx.select().from(apps).where(eq(apps.id, appId)).for("update");
     if (!app || testIds.length === 0) return [];
+    // A make copies a kept test for the wallets the app is tested with as they stand now, not as they stood when it read them.
+    if (ifTestedWith && !app.settings.testWith?.includes(asked as WalletProfileId)) return [];
     const listedAs = listedAsOf(app);
-    const picked = await tx.select({ id: tests.id, of: tests.variantOf }).from(tests).where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
+    const picked = await tx
+      .select({ id: tests.id, of: tests.variantOf })
+      .from(tests)
+      .where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
     const rootIds = [...new Set(picked.map((t) => t.of ?? t.id))];
     if (rootIds.length === 0) return [];
-    const roots = await tx.select().from(tests).where(and(eq(tests.appId, appId), inArray(tests.id, rootIds))).orderBy(asc(tests.position), asc(tests.createdAt));
-    const had = await tx.select({ of: tests.variantOf }).from(tests).where(and(inArray(tests.variantOf, rootIds), eq(tests.wallet, asked)));
+    const roots = await tx
+      .select()
+      .from(tests)
+      .where(and(eq(tests.appId, appId), inArray(tests.id, rootIds)))
+      .orderBy(asc(tests.position), asc(tests.createdAt));
+    const had = await tx
+      .select({ of: tests.variantOf })
+      .from(tests)
+      .where(and(inArray(tests.variantOf, rootIds), eq(tests.wallet, asked)));
     const missing = roots.filter((t) => rowWallet(t) !== asked && !had.some((h) => h.of === t.id));
     if (missing.length === 0) return [];
     const made = await tx
@@ -114,18 +138,65 @@ export async function addCopies(db: Conn, appId: string, testIds: string[], wall
       .onConflictDoNothing()
       .returning();
     const setup = app.suite.wallets?.[asked] ? undefined : setupForWallet(app.suite.setup, asked, listedAs);
-    if (made.length > 0 && setup) await tx.update(apps).set({ suite: withStart(app.suite, asked, { setup }) }).where(eq(apps.id, appId));
+    if (made.length > 0 && setup)
+      await tx
+        .update(apps)
+        .set({ suite: withStart(app.suite, asked, { setup }) })
+        .where(eq(apps.id, appId));
     return made;
   });
 }
 
+/**
+ * The real wallets the app is tested with, as ticked: a wallet ticked now gets a copy of each test that has to do
+ * with the wallet, and one no longer ticked loses every test that runs with it, with their results (a running one
+ * is asked to stop). Tests kept later are copied by the make. Done with the app's row locked, so a make copying a
+ * test at the same time sees the wallets either before or after. Returns the copies made and how many were deleted.
+ */
+export async function setTestWith(db: Conn, appId: string, wanted: WalletProfileId[]): Promise<{ made: TestRow[]; deleted: number }> {
+  return db.transaction(async (tx) => {
+    const [app] = await tx.select().from(apps).where(eq(apps.id, appId)).for("update");
+    if (!app) return { made: [], deleted: 0 };
+    const had = app.settings.testWith ?? [];
+    await tx
+      .update(apps)
+      .set({ settings: { ...app.settings, testWith: wanted.length ? wanted : undefined } })
+      .where(eq(apps.id, appId));
+
+    const rows = await appTests(tx, appId);
+    const gone = had.filter((w) => !wanted.includes(w));
+    const dropped = rows.filter((t) => gone.some((w) => w === rowWallet(t))).map((t) => t.id);
+    if (dropped.length) {
+      await tx
+        .update(testRuns)
+        .set({ stopRequested: true })
+        .where(and(eq(testRuns.appId, appId), inArray(testRuns.testId, dropped), eq(testRuns.status, "running")));
+      await tx.delete(tests).where(and(eq(tests.appId, appId), inArray(tests.id, dropped)));
+    }
+
+    const uses = rows.filter((t) => isOriginal(t) && usesWallet(t)).map((t) => t.id);
+    const made: TestRow[] = [];
+    for (const wallet of wanted.filter((w) => !had.includes(w))) made.push(...(await addCopies(tx, appId, uses, wallet)));
+    return { made, deleted: dropped.length };
+  });
+}
+
+/** A test made with the DappDrill wallet, as opposed to a copy for another wallet (or one whose original was deleted). */
+export const isOriginal = (t: Pick<TestRow, "wallet" | "variantOf">): boolean => !t.variantOf && rowWallet(t) === DEFAULT_WALLET;
+
 /** These tests with their originals and every copy of those: a test and its copies share their name and their group. */
 export async function withCopies(db: Conn, appId: string, testIds: string[]): Promise<string[]> {
   if (testIds.length === 0) return [];
-  const picked = await db.select({ id: tests.id, of: tests.variantOf }).from(tests).where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
+  const picked = await db
+    .select({ id: tests.id, of: tests.variantOf })
+    .from(tests)
+    .where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
   const roots = [...new Set(picked.map((t) => t.of ?? t.id))];
   if (roots.length === 0) return [];
-  const rows = await db.select({ id: tests.id }).from(tests).where(and(eq(tests.appId, appId), or(inArray(tests.id, roots), inArray(tests.variantOf, roots))));
+  const rows = await db
+    .select({ id: tests.id })
+    .from(tests)
+    .where(and(eq(tests.appId, appId), or(inArray(tests.id, roots), inArray(tests.variantOf, roots))));
   return rows.map((r) => r.id);
 }
 

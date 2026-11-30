@@ -1,11 +1,10 @@
 "use client";
 
-import type { WalletProfileId } from "@dappdrill/core";
+import { DEFAULT_WALLET, WalletProfileId } from "@dappdrill/core";
 import { ArrowRight, Check, Clock, Globe } from "lucide-react";
 import { startTransition, useActionState, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { createAppAction } from "@/actions/apps";
 import { AccountField } from "@/components/account-field";
-import { LISTED_AS, ListedAsSelect } from "@/components/listed-as";
 import { HINT_FIELD, HintRows, useHints } from "@/components/app-hints";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,9 +12,9 @@ import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { SitePreview, useSite } from "@/components/site-preview";
 import { Spinner } from "@/components/ui/spinner";
+import { WalletChips } from "@/components/wallet-chips";
 import { WalletIcon } from "@/components/web3-icons";
 import type { ActionResult } from "@/lib/action-result";
-import { LISTED_FIRST } from "@/lib/wallets";
 import { CHAINS } from "@/lib/chains";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +37,7 @@ function useWide(): boolean {
 export function NewAppForm({ orgId, children }: { orgId: string; children: ReactNode }) {
   const [state, act, pending] = useActionState<ActionResult, FormData>(createAppAction, undefined);
   const [url, setUrl] = useState("");
-  const [wallet, setWallet] = useState<WalletProfileId>(LISTED_FIRST);
+  const [also, setAlso] = useState<ReadonlySet<WalletProfileId>>(new Set());
   const answers = useHints();
   const { site, open, looking, missed } = useSite(url);
   const wide = useWide();
@@ -62,11 +61,11 @@ export function NewAppForm({ orgId, children }: { orgId: string; children: React
     <SitePreview
       site={site}
       open={open}
-      toolbar={
-        <span key={wallet} className="flex animate-in duration-300 zoom-in-50">
-          <WalletIcon wallet={wallet} />
+      toolbar={[DEFAULT_WALLET, ...WalletProfileId.options.filter((w) => also.has(w))].map((w) => (
+        <span key={w} className="flex animate-in duration-300 zoom-in-50">
+          <WalletIcon wallet={w} />
         </span>
-      }
+      ))}
     />
   );
 
@@ -97,11 +96,9 @@ export function NewAppForm({ orgId, children }: { orgId: string; children: React
                     onChange={(event) => setUrl(event.target.value)}
                     className="text-base md:text-base"
                   />
-                  {(looking || open) && (
-                    <InputGroupAddon align="inline-end">{looking ? <Spinner /> : <Check className="animate-in duration-300 zoom-in-50" />}</InputGroupAddon>
-                  )}
+                  {(looking || open) && <InputGroupAddon align="inline-end">{looking ? <Spinner /> : <Check className="animate-in duration-300 zoom-in-50" />}</InputGroupAddon>}
                 </InputGroup>
-                {missed && <FieldDescription className="animate-in duration-200 fade-in-0">We couldn&apos;t reach this site from here. You can still add it.</FieldDescription>}
+                <FieldDescription className={cn(missed && "animate-in duration-200 fade-in-0")}>{missed ? "We couldn't reach this site from here. You can still add it." : "We find the chains your app uses as we explore it."}</FieldDescription>
               </Field>
 
               {!wide && (
@@ -112,17 +109,22 @@ export function NewAppForm({ orgId, children }: { orgId: string; children: React
                 </div>
               )}
 
-              <Field>
-                <FieldLabel htmlFor="wallet">{LISTED_AS}</FieldLabel>
-                <ListedAsSelect id="wallet" value={wallet} onChange={setWallet} label="The name our wallet goes by in your app. You can test with other wallets later." />
-                <FieldDescription>We find the chains your app uses as we explore it.</FieldDescription>
-              </Field>
+              <fieldset className="flex flex-col gap-3">
+                <legend className="mb-3 text-sm leading-none font-medium">Test with</legend>
+                <WalletChips also={also} onChange={setAlso} disabled={pending} name="testWith" />
+                <FieldDescription>
+                  {also.size > 0
+                    ? "Tests are made with the DappDrill wallet. Those that connect, sign or refuse run with each wallet ticked too."
+                    : "Tests are made with the DappDrill wallet. Tick the wallets your users have to run the tests that connect or sign with them too."}
+                </FieldDescription>
+              </fieldset>
             </CardContent>
           </Card>
         </div>
 
+        {/* Until the preview opens, the card sits over this column, so clicks go through it to the card. */}
         {wide && (
-          <div className="relative min-w-0">
+          <div className={cn("relative min-w-0", !open && "pointer-events-none")}>
             <div className="absolute inset-0">{preview}</div>
           </div>
         )}

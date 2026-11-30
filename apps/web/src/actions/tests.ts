@@ -235,7 +235,7 @@ const letGo = (make: typeof makes.$inferSelect) =>
 export async function retryMakeAction(makeId: string): Promise<{ error?: string }> {
   const lost = await lostMake(makeId);
   if (!lost) return {};
-  if (!(await startMake(lost.make.appId, lost.user.id, lost.goal, lost.make.state.fund, lost.make.state.group, lost.make.state.details))) return { error: BUSY };
+  if (!(await startMake(lost.make.appId, lost.user.id, lost.goal, lost.make.state.fund, lost.make.state.group, lost.make.state.details, lost.make.state.wallets))) return { error: BUSY };
   await letGo(lost.make);
   refresh(lost.make.appId);
   return {};

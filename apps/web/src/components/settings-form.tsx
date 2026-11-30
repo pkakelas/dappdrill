@@ -1,6 +1,6 @@
 "use client";
 
-import { BOT_GUIDE_URL, chainName, type WalletProfileId } from "@dappdrill/core";
+import { BOT_GUIDE_URL, chainName, DEFAULT_WALLET, WALLET_NAME, WalletProfileId } from "@dappdrill/core";
 import { Globe, Plus, ScanSearch, X } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
@@ -17,9 +17,11 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { LISTED_AS, ListedAsSelect } from "@/components/listed-as";
+import { ListedAsSelect } from "@/components/listed-as";
+import { WalletChips } from "@/components/wallet-chips";
 import { ChainIcon, WalletIcon } from "@/components/web3-icons";
 import type { ActionResult } from "@/lib/action-result";
+import { plural } from "@/lib/format";
 import { CHAIN_GROUPS, CHAINS } from "@/lib/chains";
 
 type OtherChain = { rpcUrl: string; chainId?: number };
@@ -34,6 +36,13 @@ export interface SettingsDefaults {
   otherChains: OtherChain[];
   /** The name our wallet goes by in the app. */
   wallet: WalletProfileId;
+  /** The real wallets the app is tested with too. */
+  testWith: WalletProfileId[];
+  /** How many tests run with each real wallet: all of them are deleted when the wallet is unticked. */
+  copies: Partial<Record<WalletProfileId, number>>;
+  /** How many of the app's tests have to do with the wallet, so would be copied for a wallet ticked, of `total`. */
+  uses: number;
+  total: number;
   account: AccountChoice;
   fund: FundDefault[];
   /** The address of the saved key that holds funds. */
@@ -90,6 +99,13 @@ function OtherChainRow({ row, onChange, onRemove }: { row: OtherChain; onChange:
   );
 }
 
+/** What ticking a wallet does to the tests there are. */
+function testWithNote(uses: number, total: number): string {
+  if (total === 0) return "Tests are made with the DappDrill wallet. Those that connect, sign or refuse run with each wallet ticked too.";
+  if (uses === 0) return "None of your tests connect, sign or refuse yet. Those kept later that do run with each wallet ticked too.";
+  return `${uses === total ? `All ${total} of your tests` : `${uses} of your ${total} tests`} connect, sign or refuse: they run with each wallet ticked too. A wallet's first run records how it gets into your app.`;
+}
+
 /** One form, one Save, sections in the order people need them. */
 export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { appId: string; defaults: SettingsDefaults; frame: string | null; seen: string; readOnly?: boolean }) {
   const [state, act, pending] = useActionState<ActionResult, FormData>(saveSettingsAction, undefined);
@@ -97,11 +113,16 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
   const [others, setOthers] = useState(() => d.otherChains.map((row, key) => ({ ...row, key })));
   const nextKey = useRef(d.otherChains.length);
   const [wallet, setWallet] = useState(d.wallet);
+  const [also, setAlso] = useState<ReadonlySet<WalletProfileId>>(() => new Set(d.testWith));
+  // Unticking a wallet deletes its copies once saved: said before Save, not after.
+  const dropping = d.testWith.filter((w) => !also.has(w) && d.copies[w]);
+  // Wallets some tests were copied for one by one, from the tests page, without the app being tested with them.
+  const oneByOne = WalletProfileId.options.filter((w) => !also.has(w) && !d.testWith.includes(w) && d.copies[w]);
   const hints = useHints(d);
 
   // Typing marks the form as edited; the rest is compared, since buttons change it without a change event.
   const [edited, setEdited] = useState(false);
-  const snapshot = JSON.stringify([chains, others.map((o) => o.rpcUrl), wallet, hints.text, hints.funding]);
+  const snapshot = JSON.stringify([chains, others.map((o) => o.rpcUrl), wallet, [...also].sort(), hints.text, hints.funding]);
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
   const dirty = edited || snapshot !== savedSnapshot;
   const [saved, setSaved] = useState(false);
@@ -112,7 +133,7 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
     setSavedSnapshot(snapshot);
     setSaved(true);
     setSaves((n) => n + 1);
-    const t = setTimeout(() => setSaved(false), 2500);
+    const t = setTimeout(() => setSaved(false), state.ok === "Saved." ? 2500 : 8000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
@@ -136,7 +157,6 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
       <input type="hidden" name="appId" value={appId} />
       {/* People who can only look get every field disabled. */}
       <fieldset disabled={readOnly} className="contents">
-
         <section aria-labelledby="app" className="grid gap-8 border-t py-8 lg:grid-cols-2">
           <div className="flex min-w-0 flex-col gap-5">
             <h2 id="app" className="text-base font-semibold">
@@ -153,13 +173,21 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
                 <InputGroupInput name="url" defaultValue={d.url} required autoComplete="url" inputMode="url" spellCheck={false} placeholder="app.example.com" />
               </InputGroup>
             </Field>
-            <div id="wallets" className="flex flex-col gap-2">
-              <label htmlFor="listed-as" className="text-sm leading-none font-medium">
-                {LISTED_AS}
-              </label>
-              <ListedAsSelect id="listed-as" value={wallet} onChange={setWallet} />
-              <p className="text-sm text-muted-foreground">Tests with the DappDrill wallet find it in your app&apos;s wallet list under this name.</p>
-            </div>
+            <fieldset id="wallets" className="flex scroll-mt-24 flex-col gap-3">
+              <legend className="mb-3 text-sm leading-none font-medium">Test with</legend>
+              <WalletChips also={also} onChange={setAlso} name="testWith" />
+              <p className="text-sm text-muted-foreground">{testWithNote(d.uses, d.total)}</p>
+              {oneByOne.map((w) => (
+                <p key={w} className="text-sm text-muted-foreground">
+                  {plural(d.copies[w]!, "test")} also {d.copies[w] === 1 ? "runs" : "run"} with {WALLET_NAME[w]}, copied one by one. Tick it to run every test that connects or signs with it too.
+                </p>
+              ))}
+              {dropping.length > 0 && <p className="text-sm text-warn">Saving deletes {dropping.map((w) => `${WALLET_NAME[w]}'s ${plural(d.copies[w]!, "test")}`).join(" and ")} with their results.</p>}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                <label htmlFor="listed-as">In your app&apos;s wallet list, the {WALLET_NAME[DEFAULT_WALLET]} goes by</label>
+                <ListedAsSelect id="listed-as" value={wallet} onChange={setWallet} compact />
+              </div>
+            </fieldset>
           </div>
 
           <div className="flex min-w-0 flex-col gap-2">
@@ -172,9 +200,11 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
                       <ChainIcon chain={{ id }} />
                     </span>
                   ))}
-                  <span key={wallet} className="flex animate-in duration-300 zoom-in-50">
-                    <WalletIcon wallet={wallet} />
-                  </span>
+                  {[DEFAULT_WALLET, ...WalletProfileId.options.filter((w) => also.has(w) || oneByOne.includes(w))].map((w) => (
+                    <span key={w} className="flex animate-in duration-300 zoom-in-50">
+                      <WalletIcon wallet={w} />
+                    </span>
+                  ))}
                 </>
               }
             >
@@ -205,12 +235,7 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
             </div>
           ))}
           {others.map((row) => (
-            <OtherChainRow
-              key={row.key}
-              row={row}
-              onChange={(change) => setOthers((rows) => rows.map((r) => (r.key === row.key ? { ...r, ...change } : r)))}
-              onRemove={() => setOthers((rows) => rows.filter((r) => r.key !== row.key))}
-            />
+            <OtherChainRow key={row.key} row={row} onChange={(change) => setOthers((rows) => rows.map((r) => (r.key === row.key ? { ...r, ...change } : r)))} onRemove={() => setOthers((rows) => rows.filter((r) => r.key !== row.key))} />
           ))}
           <Button type="button" variant="ghost" size="sm" onClick={() => setOthers((rows) => [...rows, { key: nextKey.current++, rpcUrl: "" }])} className="-ml-2 self-start text-muted-foreground">
             <Plus />
@@ -318,7 +343,7 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
         )}
         {saved && !dirty && (
           <p role="status" className="text-sm text-muted-foreground">
-            Saved.
+            {state?.ok}
           </p>
         )}
       </div>

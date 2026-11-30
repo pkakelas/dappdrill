@@ -319,6 +319,29 @@ export function walletsOf(suite: Pick<Suite, "tests">): WalletId[] {
   return WalletId.options.filter((w) => used.has(w));
 }
 
+/**
+ * Whether a test has to do with the wallet, so that another wallet could make it go another way: a line answers
+ * the wallet (approves, refuses) or checks what it signed or sent, or the test is about connecting it. A test whose
+ * only word on the wallet is that nothing was asked of it doesn't. What is copied for another wallet, never a rule
+ * of a run.
+ */
+export function usesWallet(test: { name: string; steps: unknown[] }): boolean {
+  if (/\b(dis)?connect|\bwallet\b/i.test(test.name)) return true;
+  return test.steps.some((step) => {
+    const s = step as { do?: string; run?: { kind?: string }[]; expect?: unknown };
+    if (s.run?.some((r) => r.kind === "wallet" || r.kind === "refuse")) return true;
+    if (s.do && /\b(dis)?connect/i.test(s.do)) return true;
+    return asksSigned(s.expect);
+  });
+}
+
+function asksSigned(expect: unknown): boolean {
+  const e = expect as { kind?: string; of?: unknown[] } | undefined;
+  if (!e) return false;
+  if (e.kind === "signed" || e.kind === "mined") return true;
+  return Boolean(e.of?.some(asksSigned));
+}
+
 /** Whether a text names the brand the default wallet is listed as, and the text with this wallet's name in its place. */
 function brandIn(listedAs: WalletProfileId, wallet: WalletId) {
   const brand = WALLET_NAME[listedAs];

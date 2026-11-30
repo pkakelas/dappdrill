@@ -1,7 +1,24 @@
 import path from "node:path";
 import { eq } from "drizzle-orm";
-import { MakeState, newId, noteDone, sentence, setupWithRecordings, withFoundChains, withNotes, type ChainConfig, type DrillEventSink, type Tried, type Fault, type LineResult, type MakeGoal, type Suite, type TestResult } from "@dappdrill/core";
-import { addCopies, addTest, appTests, makes, queueRuns, testRuns, updateApp, type Db } from "@dappdrill/db";
+import {
+  MakeState,
+  newId,
+  noteDone,
+  sentence,
+  setupWithRecordings,
+  usesWallet,
+  withFoundChains,
+  withNotes,
+  type ChainConfig,
+  type DrillEventSink,
+  type Tried,
+  type Fault,
+  type LineResult,
+  type MakeGoal,
+  type Suite,
+  type TestResult,
+} from "@dappdrill/core";
+import { addCopies, addTest, apps, appTests, makes, queueRuns, testRuns, updateApp, type Db } from "@dappdrill/db";
 import type { Attempt, Looked } from "@dappdrill/engine";
 import type { Engine } from "@dappdrill/engine/fake";
 import type { PgBoss } from "pg-boss";
@@ -42,7 +59,18 @@ export async function runMake(db: Db, engine: Engine, boss: PgBoss, makeId: stri
   if (batchId) await boss.send(QUEUES.tests, { batchId } satisfies TestsJob);
 }
 
-/** Returns the copies made of the test kept, one for each other wallet the owner asked it to run with. */
+/**
+ * The real wallets a kept test is copied for: those the app is tested with, read as they are now, when the test has
+ * to do with the wallet (`addCopies` reads them again under the app's lock). A test asked for by the owner with
+ * wallets ticked for it runs with those instead.
+ */
+async function testWith(db: Db, appId: string, test: { name: string; steps: unknown[] }) {
+  if (!usesWallet(test)) return [];
+  const [now] = await db.select({ settings: apps.settings }).from(apps).where(eq(apps.id, appId));
+  return now?.settings.testWith ?? [];
+}
+
+/** Returns the copies made of the tests kept, one for each other wallet they run with. */
 async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$inferSelect, shutdown: AbortSignal, log: Logger): Promise<string[]> {
   const dir = artifactsDir("makes", row.id);
   const { fund, group, details, wallets } = row.state;
@@ -112,8 +140,9 @@ async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$infe
       goal.stands = made.stands;
       const proof = made.runs.at(-1);
       if (proof) await keepProof(db, app.id, goal.testId, batchId, proof, dir, `make-${n}`).catch((e) => log.warn(`could not keep the run that proved “${made.test!.name}”: ${errorMessage(e)}`));
-      for (const wallet of state.wallets ?? []) {
-        const copy = await addCopies(db, app.id, [goal.testId], wallet).catch((e) => void log.warn(`could not copy “${made.test!.name}” for ${wallet}: ${errorMessage(e)}`));
+      const ticked = row.goal ? state.wallets : undefined;
+      for (const wallet of ticked ?? (await testWith(db, app.id, made.test))) {
+        const copy = await addCopies(db, app.id, [goal.testId], wallet, { ifTestedWith: !ticked }).catch((e) => void log.warn(`could not copy “${made.test!.name}” for ${wallet}: ${errorMessage(e)}`));
         copies.push(...(copy ?? []).map((t) => t.id));
       }
       log.info(`${made.test.name}: kept, ${made.stands}`);

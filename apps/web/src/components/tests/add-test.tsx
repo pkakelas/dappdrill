@@ -1,16 +1,15 @@
 "use client";
 
-import { DEFAULT_WALLET, WALLET_NAME, WalletProfileId, type GoalDetail, type WalletId } from "@dappdrill/core";
-import { Check, Plus, Wallet } from "lucide-react";
+import { WalletProfileId, type GoalDetail, type WalletId } from "@dappdrill/core";
+import { Plus, Wallet } from "lucide-react";
 import { useState, useTransition } from "react";
 import { makeTestAction } from "@/actions/tests";
-import { cx } from "@/components/ui";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { WalletIcon } from "@/components/web3-icons";
+import { WalletChips } from "@/components/wallet-chips";
 import { looksLikeKey } from "@/lib/secrets";
 import { Details } from "./details";
 import { StartsWith, type StartChoices, type Starts } from "./starts-with";
@@ -171,41 +170,10 @@ export function AddTest({ appId, label = "Add a test", starts, groups = [], wall
 
 /** The wallets the new test runs with: the DappDrill wallet, which it is made with, and any other ticked. */
 function RunsWith({ also, onChange, disabled }: { also: ReadonlySet<WalletProfileId>; onChange: (next: ReadonlySet<WalletProfileId>) => void; disabled: boolean }) {
-  const chip = (w: WalletId, on: boolean, fixed: boolean) => (
-    <label
-      key={w}
-      title={fixed ? "Tests are made with it" : undefined}
-      className={cx(
-        "flex h-9 items-center gap-2 rounded-full border pr-3 pl-2.5 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
-        on ? "border-foreground/25 bg-foreground/[0.05] font-medium" : "text-muted-foreground",
-        fixed ? "cursor-default" : "cursor-pointer hover:bg-foreground/[0.035] hover:text-foreground",
-      )}
-    >
-      <input
-        type="checkbox"
-        className="sr-only"
-        checked={on}
-        disabled={disabled || fixed}
-        onChange={(e) => {
-          if (w === "builtin") return;
-          const next = new Set(also);
-          if (e.target.checked) next.add(w);
-          else next.delete(w);
-          onChange(next);
-        }}
-      />
-      <WalletIcon wallet={w} className={cx("size-4", !on && "opacity-60 grayscale")} />
-      {WALLET_NAME[w]}
-      {on && <Check className="size-3.5 text-muted-foreground" aria-hidden="true" />}
-    </label>
-  );
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="mb-2 text-sm leading-none font-medium">Runs with</legend>
-      <div className="flex flex-wrap gap-1.5">
-        {chip(DEFAULT_WALLET, true, true)}
-        {WalletProfileId.options.map((w) => chip(w, also.has(w), false))}
-      </div>
+      <WalletChips also={also} onChange={onChange} disabled={disabled} />
       <p className="text-xs text-muted-foreground">{also.size > 0 ? "It is made with the DappDrill wallet, then copied for each other wallet ticked and run with it." : "Tick a wallet for the test to run with it too."}</p>
     </fieldset>
   );

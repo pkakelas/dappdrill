@@ -1,22 +1,7 @@
 "use server";
 
-import {
-  KNOWN_CHAINS,
-  newId,
-  parseFixedResponse,
-  parseStorageEntry,
-  CONNECTED,
-  DEFAULT_WALLET,
-  WalletId,
-  WalletProfileId,
-  chainInfo,
-  startOf,
-  withStart,
-  type Action,
-  type ChainConfig,
-  type FixedResponse,
-} from "@dappdrill/core";
-import { apps, db, encrypt, makes, testRuns, tests, updateApp, type AppSettings } from "@dappdrill/db";
+import { KNOWN_CHAINS, newId, parseFixedResponse, parseStorageEntry, CONNECTED, DEFAULT_WALLET, WALLET_NAME, WalletId, WalletProfileId, chainInfo, startOf, withStart, type Action, type ChainConfig, type FixedResponse } from "@dappdrill/core";
+import { apps, db, encrypt, makes, setTestWith, testRuns, tests, updateApp, type AppSettings } from "@dappdrill/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -28,7 +13,8 @@ import { NO_PAYER, readFund } from "@/lib/funds";
 import { withOwnerHints } from "@/lib/hints";
 import { startMake } from "@/lib/make";
 import { readChainId } from "@/lib/rpc";
-import { LISTED_FIRST } from "@/lib/wallets";
+import { plural } from "@/lib/format";
+import { LISTED_FIRST, readTestWith } from "@/lib/wallets";
 import { looksLikeKey } from "@/lib/secrets";
 import { can, denied } from "@/lib/permissions";
 import { orgAccess, requireApp, requireUser } from "@/lib/session";
@@ -50,7 +36,10 @@ const Url = z
   });
 
 function nameFromHost(host: string): string {
-  const parts = host.replace(/^www\./, "").replace(/:\d+$/, "").split(".");
+  const parts = host
+    .replace(/^www\./, "")
+    .replace(/:\d+$/, "")
+    .split(".");
   const word = parts.length > 2 ? parts[parts.length - 2]! : parts[0]!;
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
@@ -77,12 +66,7 @@ function readKey(input: string): { liveKeyEnc: string; liveKeyAddress: string } 
 
 const KEY_IN_TEXT = "That looks like a private key. Text boxes aren't encrypted, so take it out.";
 
-const RpcUrl = z
-  .string()
-  .trim()
-  .min(1, "Add the chain's RPC URL.")
-  .transform(withScheme)
-  .pipe(z.string().url("That doesn't look like a URL."));
+const RpcUrl = z.string().trim().min(1, "Add the chain's RPC URL.").transform(withScheme).pipe(z.string().url("That doesn't look like a URL."));
 const NO_CHAIN = "No chain answered at that URL.";
 
 type Account = Required<Pick<AppSettings, "account" | "fund">>;
@@ -119,14 +103,22 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   if (!url.success) return { error: url.error.issues[0]?.message };
   const wallet = WalletProfileId.safeParse(form.get("wallet") ?? LISTED_FIRST);
   if (!wallet.success) return { error: "Choose the name our wallet goes by in your app." };
-  const hints = String(form.get("hints") ?? "").trim().slice(0, 4000);
-  const funding = String(form.get("funding") ?? "").trim().slice(0, 1000);
+  const testWith = readTestWith(form);
+  const hints = String(form.get("hints") ?? "")
+    .trim()
+    .slice(0, 4000);
+  const funding = String(form.get("funding") ?? "")
+    .trim()
+    .slice(0, 1000);
   if (looksLikeKey(hints) || looksLikeKey(funding)) return { error: KEY_IN_TEXT, inline: true };
   const keyIn = String(form.get("fundedKey") ?? "").trim();
   const account = readAccount(form);
   if ("error" in account) return account;
 
-  const [existing] = await db().select().from(apps).where(and(eq(apps.organizationId, a.org.id), eq(apps.url, url.data)));
+  const [existing] = await db()
+    .select()
+    .from(apps)
+    .where(and(eq(apps.organizationId, a.org.id), eq(apps.url, url.data)));
   const key = keyIn ? readKey(keyIn) : undefined;
   if (key && "error" in key) return key;
   if (account.fund.length > 0 && !key && !existing?.liveKeyEnc) return { error: NO_PAYER };
@@ -150,7 +142,7 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
         url: url.data,
         host,
         // No chains are asked for: the ones the app uses are found as it is explored, and Settings can name them.
-        settings: { wallets: [wallet.data], chains: [], ...chosen, ...funds },
+        settings: { wallets: [wallet.data], ...(testWith.length ? { testWith } : {}), chains: [], ...chosen, ...funds },
         // Every test starts as a user whose wallet is connected; what the owner answered is the app's first notes.
         suite: { setup: CONNECTED, notes: withOwnerHints([], hints), signing: "allowed" },
         ...key,
@@ -159,6 +151,16 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
     const settings = { ...existing.settings, ...primary, ...chosen, ...funds };
     // The suite is changed as the row holds it now: a make may be writing notes to it.
     await updateApp(db(), existing.id, (now) => ({ settings, ...(hints ? { suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints) } } : {}), ...key }));
+  }
+  // Wallets ticked here are added to those the app is tested with; none is taken away from this form.
+  if (existing && can(a.role, "apps.manage") && testWith.length) {
+    const [now] = await db().select({ settings: apps.settings }).from(apps).where(eq(apps.id, existing.id));
+    const had = now?.settings.testWith ?? [];
+    await setTestWith(
+      db(),
+      existing.id,
+      WalletProfileId.options.filter((w) => had.includes(w) || testWith.includes(w)),
+    );
   }
   const hasTests = existing ? (await db().select({ id: tests.id }).from(tests).where(eq(tests.appId, existing.id)).limit(1)).length > 0 : false;
   if (!hasTests) await startMake(appId!, a.user.id);
@@ -173,13 +175,19 @@ const Signing = z.enum(["allowed", "setup", "refused"]);
 export async function saveSettingsAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
   const { app, role } = await requireApp(String(form.get("appId")));
   if (!can(role, "apps.manage")) return { error: denied("apps.manage") };
-  const name = String(form.get("name") ?? "").trim().slice(0, 60);
+  const name = String(form.get("name") ?? "")
+    .trim()
+    .slice(0, 60);
   if (!name) return { error: "Give the app a name." };
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
 
-  const hints = String(form.get("hints") ?? "").trim().slice(0, 4000);
-  const funding = String(form.get("funding") ?? "").trim().slice(0, 1000);
+  const hints = String(form.get("hints") ?? "")
+    .trim()
+    .slice(0, 4000);
+  const funding = String(form.get("funding") ?? "")
+    .trim()
+    .slice(0, 1000);
   if (looksLikeKey(hints) || looksLikeKey(funding)) return { error: KEY_IN_TEXT };
 
   const keyIn = String(form.get("fundedKey") ?? "").trim();
@@ -196,7 +204,10 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     .map((c): ChainConfig => ({ id: c.id, name: c.name, rpcUrl: c.rpcUrl }));
 
   const others: ChainConfig[] = [];
-  for (const input of form.getAll("rpcUrl").map(String).filter((s) => s.trim())) {
+  for (const input of form
+    .getAll("rpcUrl")
+    .map(String)
+    .filter((s) => s.trim())) {
     const rpc = RpcUrl.safeParse(input);
     if (!rpc.success) return { error: rpc.error.issues[0]?.message };
     // A saved chain doesn't have to answer right now for the rest of the page to save.
@@ -211,6 +222,7 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
 
   // Our wallet goes by one name in the app; another wallet is tested with copies of the tests.
   const listed = WalletProfileId.safeParse(form.get("wallet"));
+  const testWith = readTestWith(form);
   if (!listed.success) return { error: "Choose the name our wallet goes by in your app." };
 
   const key = keyIn ? readKey(keyIn) : removeKey ? { liveKeyEnc: null, liveKeyAddress: null } : undefined;
@@ -227,13 +239,19 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   }
 
   const storage: Record<string, string> = {};
-  for (const line of String(form.get("storage") ?? "").split("\n").map((l) => l.trim()).filter(Boolean)) {
+  for (const line of String(form.get("storage") ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)) {
     const e = parseStorageEntry(line);
     if (!e) return { error: `Storage entries are key=value. This line didn't parse: ${line}` };
     storage[e[0]] = e[1];
   }
   const responses: FixedResponse[] = [];
-  for (const line of String(form.get("responses") ?? "").split("\n").map((l) => l.trim()).filter(Boolean)) {
+  for (const line of String(form.get("responses") ?? "")
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean)) {
     const r = parseFixedResponse(line);
     if (!r) return { error: `Fixed responses are "<url> [status] <body>". This line didn't parse: ${line}` };
     responses.push(r);
@@ -258,22 +276,38 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     name,
     url: url.data,
     host: hostOf(url.data),
-    settings,
+    settings: { ...settings, testWith: now.settings.testWith }, // changed by setTestWith below, which needs what it was
     suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints), signing: signing.data },
     scheduleTime: schedule || null,
     ...key,
     ...(headers ? { accessHeadersEnc: headers.enc, accessHeaderNames: headers.names } : {}),
   }));
+  const { made, deleted } = await setTestWith(db(), app.id, testWith);
   revalidatePath("/", "layout"); // the name shows in the app switcher
-  return { ok: "Saved." };
+  const copied = made.length ? ` ${plural(made.length, "test")} copied to run with ${listNames([...new Set(made.map((t) => t.wallet!))])}. ${made.length === 1 ? "It runs" : "They run"} in the next run.` : "";
+  const removed = deleted ? ` ${plural(deleted, "copy", "copies")} deleted.` : "";
+  return { ok: `Saved.${copied}${removed}` };
 }
+
+/** "Rabby", "Rabby and Trust Wallet". */
+const listNames = (wallets: WalletId[]) =>
+  wallets
+    .map((w) => WALLET_NAME[w])
+    .join(", ")
+    .replace(/, ([^,]*)$/, " and $1");
 
 export async function deleteAppAction(appId: string): Promise<void> {
   const { app, role } = await requireApp(appId);
   if (!can(role, "apps.manage")) return;
   // Stop anything in flight first; the rows go with the app.
-  await db().update(testRuns).set({ stopRequested: true }).where(and(eq(testRuns.appId, app.id), eq(testRuns.status, "running")));
-  await db().update(makes).set({ stopRequested: true }).where(and(eq(makes.appId, app.id), inArray(makes.status, ["queued", "running"])));
+  await db()
+    .update(testRuns)
+    .set({ stopRequested: true })
+    .where(and(eq(testRuns.appId, app.id), eq(testRuns.status, "running")));
+  await db()
+    .update(makes)
+    .set({ stopRequested: true })
+    .where(and(eq(makes.appId, app.id), inArray(makes.status, ["queued", "running"])));
   await db().delete(apps).where(eq(apps.id, app.id));
   revalidatePath("/", "layout");
   redirect("/");

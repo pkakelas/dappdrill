@@ -46,7 +46,13 @@ export const integrations = pgTable(
 // ---------------------------------------------------------------- apps
 
 export interface AppSettings {
+  /** The first is the name the DappDrill wallet goes by in the app's wallet list (`DrillTarget.wallets`). */
   wallets: WalletProfileId[];
+  /**
+   * The real wallets the app's tests run with too: each test that has to do with the wallet (`usesWallet`) is
+   * copied for each, a test kept later too. The DappDrill wallet, which tests are made with, isn't listed.
+   */
+  testWith?: WalletProfileId[];
   /** Empty = auto-detect. */
   chains: ChainConfig[];
   /**
