@@ -31,6 +31,7 @@ export function AppHeader({
   chains,
   chainUnseen,
   account,
+  lastRun,
   action,
 }: {
   appId: string;
@@ -41,6 +42,8 @@ export function AppHeader({
   /** The app was explored and asked the wallet for no chain, so nothing is known yet. */
   chainUnseen?: boolean;
   account?: TestAccount;
+  /** How long ago the latest run of any of its tests ended ("2 min ago"), once one has. */
+  lastRun?: string;
   action?: ReactNode;
 }) {
   const settings = (part: string) => `/apps/${appId}/settings#${part}`;
@@ -61,7 +64,8 @@ export function AppHeader({
         {action && <div className="shrink-0">{action}</div>}
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-10">
+      {/* On a narrow screen the account takes a row of its own, and the last run moves up beside the chains. */}
+      <dl className="grid grid-flow-row-dense grid-cols-2 gap-x-6 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-10">
         {chains.length > 0 && (
           <Fact label={chains.length === 1 ? "Chain" : "Chains"} href={settings("chains")} title={chains.length > CHAIN_NAMES ? chains.map(chainName).join(", ") : undefined}>
             <span className="flex -space-x-1">
@@ -96,6 +100,11 @@ export function AppHeader({
                 <span className="tabular-nums">{account.balance}</span>
               </>
             )}
+          </Fact>
+        )}
+        {lastRun && (
+          <Fact label="Last run" href={`/apps/${appId}/runs`}>
+            {lastRun}
           </Fact>
         )}
       </dl>

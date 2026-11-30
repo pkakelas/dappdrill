@@ -151,6 +151,7 @@ export default async function AppPage({ params, searchParams }: { params: Promis
           chains={used.map((c) => c.id)}
           chainUnseen={chainUnseen}
           account={account}
+          lastRun={lastRun && timeAgo(lastRun)}
           action={(tests.length > 0 || (make && !halted)) && <AppActions appId={appId} appUrl={app.url} tests={tests.length} families={originals} running={activeIds.length > 0} making={Boolean(making)} canMake={manage} />}
         />
 
@@ -257,7 +258,6 @@ export default async function AppPage({ params, searchParams }: { params: Promis
             wallet={narrowedTo}
             making={adding.map(makingItem)}
             now={Date.now()}
-            lastRun={lastRun && timeAgo(lastRun)}
             fresh={fresh.size}
             add={<AddTest appId={appId} starts={startChoices(app)} wallets={[...wallets, ...(app.settings.testWith ?? [])]} groups={[...new Set(tests.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b))} box />}
           />

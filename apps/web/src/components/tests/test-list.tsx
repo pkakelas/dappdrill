@@ -2,7 +2,6 @@
 
 import { DEFAULT_WALLET, WALLET_NAME, type WalletId } from "@dappdrill/core";
 import { ChevronDown, ListChevronsDownUp, ListChevronsUpDown, Search, Wallet } from "lucide-react";
-import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { cx } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -39,7 +38,6 @@ export function TestList({
   wallet: first,
   making = [],
   now,
-  lastRun,
   fresh,
   add,
 }: {
@@ -50,7 +48,6 @@ export function TestList({
   wallet?: WalletId;
   making?: MakingItem[];
   now: number;
-  lastRun?: string;
   fresh: number;
   add?: ReactNode;
 }) {
@@ -135,11 +132,6 @@ export function TestList({
           Tests
         </h2>
         {fresh > 0 && <span className="text-sm text-muted-foreground">{fresh} ready just now</span>}
-        {lastRun && (
-          <Link href={`/apps/${appId}/runs`} className="ml-auto text-sm text-muted-foreground hover:text-foreground hover:underline hover:underline-offset-4">
-            Last run {lastRun}
-          </Link>
-        )}
       </div>
 
       {(items.length > 0 || wallet) && (
