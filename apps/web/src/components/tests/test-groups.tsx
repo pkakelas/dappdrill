@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronDown, Ellipsis, Folder, FolderOpen, ListChecks, Pencil, Ungroup } from "lucide-react";
+import { Check, ChevronDown, Ellipsis, ListChecks, Pencil, Ungroup } from "lucide-react";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { groupTestsAction, renameGroupAction } from "@/actions/tests";
 import { cx } from "@/components/ui";
@@ -11,7 +11,6 @@ import { Input } from "@/components/ui/input";
 import { plural } from "@/lib/format";
 import { RunButton } from "./run-button";
 import type { TestItem } from "./test-item";
-import { TINT } from "./tile";
 
 /** As long as a group's name gets, here and where it is saved. */
 const NAME_MAX = 40;
@@ -54,8 +53,8 @@ export function useFolded(appId: string): [ReadonlySet<string>, (next: ReadonlyS
 }
 
 /**
- * The heading of a group in the app's list, set apart from the tests under it by its folder and its larger name:
- * pressing it opens and closes the group. Then how many tests it has and how they stand (`children`), the button
+ * The heading of a group in the app's list, set apart from the tests under it by the space above it and the line
+ * between groups: pressing it opens and closes the group. Then how many tests it has and how they stand (`children`), the button
  * that runs them all, and what else can be done with the group.
  * `name` unset is the tests that name no group.
  */
@@ -88,22 +87,18 @@ export function GroupHead({
   const [ungrouping, setUngrouping] = useState(false);
   const [error, setError] = useState<string>();
   const title = name ?? NO_GROUP;
-  const Icon = open ? FolderOpen : Folder;
   return (
-    <div className="group/head relative flex min-h-13 items-center gap-3 bg-muted/70 px-3.5 py-2 transition-colors hover:bg-muted">
-      <span className={cx("flex size-7 shrink-0 items-center justify-center rounded-lg", name ? TINT.violet : "bg-foreground/[0.06] text-muted-foreground")}>
-        <Icon className="size-4" aria-hidden="true" />
-      </span>
-      <span className="flex min-w-0 items-center gap-2">
+    <div className="group/head relative flex min-h-11 items-center gap-2.5 px-3.5 pt-3 pb-1">
+      <span className="flex min-w-0 items-baseline gap-2">
         <button
           type="button"
           aria-expanded={open}
           onClick={onToggle}
-          className={cx("min-w-0 cursor-pointer truncate text-left text-[15px] tracking-tight outline-none after:absolute after:inset-0 focus-visible:underline", name ? "font-semibold" : "font-medium text-muted-foreground")}
+          className={cx("min-w-0 cursor-pointer truncate text-left text-sm font-medium outline-none after:absolute after:inset-0 focus-visible:underline", !name && "text-muted-foreground")}
         >
           {title}
         </button>
-        <span className="shrink-0 rounded-full bg-foreground/[0.07] px-1.5 py-px text-[11px] font-medium text-muted-foreground tabular-nums">{count}</span>
+        <span className="shrink-0 text-xs text-muted-foreground/80 tabular-nums">{count}</span>
       </span>
       <p className="hidden min-w-0 flex-1 items-center gap-x-3 overflow-hidden pl-1 text-xs whitespace-nowrap sm:flex">{children}</p>
       <span className="relative z-10 ml-auto flex shrink-0 items-center">
@@ -135,7 +130,7 @@ export function GroupHead({
           </DropdownMenuContent>
         </DropdownMenu>
       </span>
-      <ChevronDown aria-hidden="true" className={cx("pointer-events-none -ml-0.5 hidden size-4 shrink-0 text-muted-foreground transition-transform sm:block", open && "rotate-180")} />
+      <ChevronDown aria-hidden="true" className={cx("pointer-events-none -ml-0.5 hidden size-4 shrink-0 text-muted-foreground/60 transition-transform group-hover/head:text-foreground sm:block", open && "rotate-180")} />
       {/* Asked first: the heading goes for the tests of every wallet, not only the ones listed here. */}
       {name && (
         <Dialog open={ungrouping} onOpenChange={(o) => !o && !pending && setUngrouping(false)}>

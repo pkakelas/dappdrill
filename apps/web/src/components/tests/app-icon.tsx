@@ -2,10 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { cx } from "@/components/ui";
-import { TINT } from "./tile";
-
-/** Tints that say nothing about a result, so an initial never reads as passed or failed. */
-const INITIAL = [TINT.violet, TINT.pink, TINT.live];
 
 /**
  * The app's own icon, the one its site declares, over its initial: the initial shows until the icon has loaded,
@@ -16,10 +12,9 @@ export function AppIcon({ appId, name, className }: { appId: string; name: strin
   const [src, setSrc] = useState<string>();
   const [loaded, setLoaded] = useState(false);
   useEffect(() => setSrc(`/api/apps/${appId}/icon`), [appId]);
-  const tint = INITIAL[[...name].reduce((n, c) => n + c.charCodeAt(0), 0) % INITIAL.length];
   return (
-    <span aria-hidden="true" className={cx("relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl", loaded ? "border bg-card shadow-xs" : tint, className)}>
-      {!loaded && <span className="text-2xl font-semibold uppercase">{name.trim().charAt(0) || "?"}</span>}
+    <span aria-hidden="true" className={cx("relative flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border bg-card text-2xl", !loaded && "text-muted-foreground", className)}>
+      {!loaded && <span className="font-medium uppercase">{name.trim().charAt(0) || "?"}</span>}
       {src && (
         <img
           src={src}

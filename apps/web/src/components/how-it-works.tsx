@@ -4,16 +4,16 @@ import { cn } from "@/lib/utils";
 
 // The same three steps the app's page counts off while its first tests are generated (`makeStages` in tests/working.tsx).
 const STEPS = [
-  { icon: Compass, tint: "live", title: "Explore your app", detail: "Like a real user, with a test wallet" },
-  { icon: ListChecks, tint: "violet", title: "Generate tests", detail: "One for each thing users do there" },
-  { icon: Bug, tint: "pink", title: "Review", detail: "The bugs we found, and our questions" },
+  { icon: Compass, title: "Explore your app", detail: "Like a real user, with a test wallet" },
+  { icon: ListChecks, title: "Generate tests", detail: "One for each thing users do there" },
+  { icon: Bug, title: "Review", detail: "The bugs we found, and our questions" },
 ] as const;
 
 /** The process in three numbered steps: a column on phones, a row from `sm` up. `centered` centres each step in its column of the row. */
 export function HowItWorks({ centered, className }: { centered?: boolean; className?: string }) {
   return (
     <ol className={cn("grid gap-5 sm:grid-cols-3 sm:gap-4", className)}>
-      {STEPS.map(({ icon, tint, title, detail }, index) => (
+      {STEPS.map(({ icon, title, detail }, index) => (
         <li
           key={title}
           className={cn(
@@ -22,7 +22,7 @@ export function HowItWorks({ centered, className }: { centered?: boolean; classN
             centered && "sm:items-center sm:text-center sm:text-balance sm:after:right-[calc(10px-50%)] sm:after:left-[calc(50%+26px)]",
           )}
         >
-          <Tile icon={icon} tint={tint} />
+          <Tile icon={icon} />
           <div>
             <p className="text-sm font-medium">
               {index + 1}. {title}

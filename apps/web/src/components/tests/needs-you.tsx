@@ -15,7 +15,7 @@ export function NeedsYou({ count, note, children }: { count: number; note?: stri
         <span className="text-sm text-muted-foreground tabular-nums">{count}</span>
         {note && <span className="text-sm text-muted-foreground">· {note}</span>}
       </div>
-      <ul className="divide-y rounded-xl border bg-card shadow-xs">{children}</ul>
+      <ul className="divide-y rounded-xl border bg-card">{children}</ul>
     </section>
   );
 }

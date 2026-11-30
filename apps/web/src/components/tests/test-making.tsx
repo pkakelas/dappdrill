@@ -28,7 +28,7 @@ export function MakingRow({ appUrl, item, open, onOpen, now }: { appUrl: string;
         {item.queued ? (
           <StateMark state="queued" label="Queued" size="lg" />
         ) : (
-          <span role="img" aria-label="Generating" className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600">
+          <span role="img" aria-label="Generating" className="inline-flex size-7 shrink-0 items-center justify-center text-live">
             <Spinner className="size-4" />
           </span>
         )}

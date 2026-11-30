@@ -77,7 +77,7 @@ export function TestRunView({
   const row = (l: ViewLine, i: number, list: ViewLine[]) => <Row key={l.key} line={l} last={i === list.length - 1} picked={l.key === picked} onPick={live ? undefined : () => setPicked(l.key === picked && video ? undefined : l.key)} />;
 
   return (
-    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)] xl:grid-cols-[minmax(0,1fr)_minmax(0,32rem)]">
+    <div className="grid items-start gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:gap-8 xl:grid-cols-[minmax(0,1fr)_minmax(0,24rem)]">
       <div className="flex min-w-0 flex-col gap-10">
         <section aria-label="Steps" className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between gap-3 px-2">

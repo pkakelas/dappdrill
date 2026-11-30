@@ -136,8 +136,8 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
                   <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
                 </Chip>
                 {kinds.map((k) => (
-                  <Chip key={k.kind} on={at === k.kind} tone={k.tone} onClick={() => narrow({ filter: at === k.kind ? undefined : k.kind })}>
-                    <Dot kind={k} />
+                  <Chip key={k.kind} on={at === k.kind} tone={LOOK.includes(k.kind) || k.kind === "running" ? k.tone : "text-muted-foreground"} onClick={() => narrow({ filter: at === k.kind ? undefined : k.kind })}>
+                    {k.kind !== "passed" && k.kind !== "never" && <Dot kind={k} />}
                     {k.words(k.count)}
                   </Chip>
                 ))}
@@ -173,11 +173,11 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
         </div>
       )}
 
-      {/* One card: the line that adds a test, the tests being generated, then the tests, under their groups when they name any. */}
-      <div className="divide-y overflow-clip rounded-xl border bg-card shadow-xs">
-        {add && here && <div className="p-1.5">{add}</div>}
+      {/* One list under a line: the line that adds a test, the tests being generated, then the tests, under their groups when they name any. Lines only between groups. */}
+      <div className="divide-y border-t">
+        {add && here && <div className="px-1.5 py-1.5">{add}</div>}
         {coming.length > 0 && (
-          <ul className="divide-y">
+          <ul>
             {coming.map((item) => (
               <MakingRow key={item.id} appUrl={appUrl} item={item} open={opened.has(item.id)} onOpen={() => setOpened(toggle(opened, item.id, !opened.has(item.id)))} now={now} />
             ))}
@@ -185,7 +185,7 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
         )}
         {groups.length > 0
           ? sections.map((s) => (
-              <section key={s.name ?? ""} aria-label={s.name ?? NO_GROUP} className="divide-y">
+              <section key={s.name ?? ""} aria-label={s.name ?? NO_GROUP} className="pb-2">
                 <GroupHead
                   appId={appId}
                   name={s.name}
@@ -201,18 +201,18 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
                     const n = s.tests.filter((t) => is(t, k.kind)).length;
                     return n > 0
                       ? [
-                          <span key={k.kind} className={cx("inline-flex items-center gap-1.5", k.tone ?? "text-muted-foreground")}>
-                            <Dot kind={k} />
+                          <span key={k.kind} className={cx("inline-flex items-center gap-1.5", LOOK.includes(k.kind) || k.kind === "running" ? k.tone : "text-muted-foreground/80")}>
+                            {k.kind === "running" && <Dot kind={k} />}
                             {k.kind === "passed" && n === s.tests.length ? "All passed" : k.words(n)}
                           </span>,
                         ]
                       : [];
                   })}
                 </GroupHead>
-                {!closed(s.name) && <ul className="divide-y">{s.tests.map(row)}</ul>}
+                {!closed(s.name) && <ul>{s.tests.map(row)}</ul>}
               </section>
             ))
-          : shown.length > 0 && <ul className="divide-y">{shown.map(row)}</ul>}
+          : shown.length > 0 && <ul className="py-1.5">{shown.map(row)}</ul>}
         {shown.length + coming.length === 0 && items.length > 0 && (
           <p className="px-4 py-10 text-center text-sm text-muted-foreground">
             {words ? `No test matches “${query.trim()}”${at ? " among these" : ""}.` : "No test stands this way now."}{" "}
@@ -251,9 +251,8 @@ function Chip({ on, tone, onClick, children }: { on: boolean; tone?: string; onC
       aria-pressed={on}
       onClick={onClick}
       className={cx(
-        "inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        on ? "border-foreground/25 bg-foreground/[0.06] shadow-xs" : "border-transparent hover:bg-foreground/[0.05]",
-        tone,
+        "inline-flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-full px-3 text-[13px] whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        on ? "bg-live-bg font-medium text-live" : cx("hover:bg-foreground/[0.04]", tone),
       )}
     >
       {children}

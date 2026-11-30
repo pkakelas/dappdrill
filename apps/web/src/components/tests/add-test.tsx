@@ -132,7 +132,7 @@ export function AddTest({ appId, label = "Add a test", starts, groups = [], wall
                   <StartsWith id="add-starts-with" value={fund} onChange={setFund} choices={starts} disabled={pending} />
                 ) : (
                   <div className="flex items-center gap-3 rounded-lg bg-muted/60 py-2 pr-2 pl-2.5 text-sm">
-                    <Tile icon={Wallet} tint="live" className="size-8" />
+                    <Tile icon={Wallet} className="size-8" />
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="font-medium">Runs on a new account</span>
                       <span className="truncate text-[13px] text-muted-foreground" title={starts.sends}>

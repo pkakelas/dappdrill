@@ -21,18 +21,18 @@ const GIVES_WAY = "transition-opacity [@media(hover:hover)]:group-hover/test:opa
 const TAKES_OVER =
   "transition-opacity [@media(hover:hover)]:absolute [@media(hover:hover)]:right-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover/test:opacity-100 [@media(hover:hover)]:has-[:focus-visible]:opacity-100 [@media(hover:hover)]:has-[[data-state=open]]:opacity-100";
 
-/** How a test stands as a tinted tile: a bug the test found, a test a run can't do as it is, or its last result. */
+/** How a test stands as a coloured glyph: a bug the test found, a test a run can't do as it is, or its last result. */
 function Stand({ item }: { item: TestItem }) {
   if (item.stands === "bug")
     return (
-      <span role="img" aria-label="Bug found" className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/10 text-rose-600">
-        <Bug className="size-4" aria-hidden="true" />
+      <span role="img" aria-label="Bug found" className="inline-flex size-7 shrink-0 items-center justify-center text-bad">
+        <Bug className="size-4" strokeWidth={2.25} aria-hidden="true" />
       </span>
     );
   if (item.stands === "repair")
     return (
-      <span role="img" aria-label="Needs repair" className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
-        <Wrench className="size-4" aria-hidden="true" />
+      <span role="img" aria-label="Needs repair" className="inline-flex size-7 shrink-0 items-center justify-center text-warn">
+        <Wrench className="size-4" strokeWidth={2.25} aria-hidden="true" />
       </span>
     );
   return <StateMark state={item.mark} size="lg" />;
@@ -78,14 +78,15 @@ export function TestRow({
   const repair = item.broken.length > 0;
   const active = Boolean(item.now);
   const href = `/apps/${appId}/tests/${item.id}`;
-  // The last words on the line give way to its actions; a status with a time after it stays.
-  const stays = item.now ? undefined : item.when ? item.label : undefined;
+  // The last words on the line give way to its actions; a status with a time after it stays, unless the line under
+  // the name already says what went wrong.
+  const stays = item.now || item.note ? undefined : item.when ? item.label : undefined;
   const gives = item.now ? undefined : (item.when ?? item.label);
   const several = wallets.length > 1;
   // Which wallets went another way says more than why one of them did, which pointing at its wallets tells.
   const spread = several ? walletNote(item.kin) : undefined;
   return (
-    <li className={cx("p-1.5", item.fresh && "animate-in duration-500 fade-in-0 slide-in-from-top-2 motion-reduce:animate-none")}>
+    <li className={cx("px-1.5 py-px", item.fresh && "animate-in duration-500 fade-in-0 slide-in-from-top-2 motion-reduce:animate-none")}>
       <div className={cx("group/test relative flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 transition-colors", open ? "items-start" : "hover:bg-foreground/[0.035]", selected && "bg-foreground/[0.035]")}>
         <span className="relative flex size-7 shrink-0 items-center justify-center">
           <span className={cx("flex transition-opacity", selected ? "opacity-0" : "group-has-[[role=checkbox]:focus-visible]/test:opacity-0 [@media(hover:hover)]:group-hover/test:opacity-0")}>
@@ -126,7 +127,7 @@ export function TestRow({
           {item.now && <span className="hidden font-medium text-live sm:inline">{item.now}</span>}
           {stays && <span className={cx("hidden font-medium whitespace-nowrap sm:inline", item.tone)}>{stays}</span>}
           <span className="relative flex items-center justify-end [@media(hover:hover)]:min-w-16">
-            {gives && <span className={cx("hidden whitespace-nowrap sm:inline", item.when ? "text-muted-foreground" : cx("font-medium", item.tone), GIVES_WAY)}>{gives}</span>}
+            {gives && <span className={cx("hidden whitespace-nowrap sm:inline", item.when ? "font-mono text-[11px] text-muted-foreground/80" : cx("font-medium", item.tone), GIVES_WAY)}>{gives}</span>}
             <span data-acts className={cx("relative z-10 flex items-center", !active && TAKES_OVER)}>
               <RunButton target={{ appId, testIds: item.ids }} active={active} label={item.ids.length > 1 ? `Run with ${item.ids.length} wallets` : "Run test"} />
               <DropdownMenu>

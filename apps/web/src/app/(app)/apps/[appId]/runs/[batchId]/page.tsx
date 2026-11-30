@@ -79,13 +79,13 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
           </p>
         </div>
       </header>
-      <ul className="divide-y rounded-xl border bg-card shadow-xs">
+      <ul className="border-t py-1.5">
         {results.map(({ run, test }) => {
           const reason = run.result?.reason;
           // The wallet the run had, or the test's own before the run said.
           const wallet = run.result?.wallet?.id ?? rowWallet(test);
           return (
-            <li key={run.id} className="p-1.5">
+            <li key={run.id} className="px-1.5 py-px">
               <div className="relative flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 transition-colors hover:bg-foreground/[0.04]">
                 <StateMark state={run.status} size="lg" />
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -108,7 +108,7 @@ export default async function RunPage({ params }: { params: Promise<Params> }) {
                   )}
                 </div>
                 <span className={cx("shrink-0 text-xs", STATE_TEXT[run.status])}>{STATE_LABEL[run.status]}</span>
-                <span className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:inline">{run.finishedAt ? timeAgo(run.finishedAt) : ""}</span>
+                <span className="hidden w-20 shrink-0 text-right font-mono text-[11px] text-muted-foreground/80 tabular-nums sm:inline">{run.finishedAt ? timeAgo(run.finishedAt) : ""}</span>
               </div>
             </li>
           );

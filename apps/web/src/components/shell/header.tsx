@@ -69,7 +69,7 @@ export function Header({ apps, lastAppId, user, org, orgs, switchOrg }: ShellPro
 
   return (
     <header className="sticky top-0 z-30 border-b bg-background/95 backdrop-blur">
-      <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-3 px-4 sm:gap-6 sm:px-6">
+      <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-3 px-4 sm:gap-6 sm:px-6">
         <Link href="/" className="flex items-center gap-2" aria-label="DappDrill home">
           <Logo size={18} />
           <span className="hidden font-semibold sm:inline">DappDrill</span>

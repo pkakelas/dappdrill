@@ -225,7 +225,7 @@ export function SetupEditor({
             <p className="text-sm text-muted-foreground">
               Starts on <span className="font-mono text-foreground">{setup.startPath}</span>
             </p>
-            <ol className="flex flex-col divide-y rounded-xl border bg-card shadow-xs">
+            <ol className="flex flex-col divide-y rounded-xl border bg-card">
               {setup.steps.map((s, i) => (
                 <li key={i} className="flex items-start gap-3 px-4 py-2.5 text-sm">
                   <span className="w-4 shrink-0 text-right text-muted-foreground tabular-nums">{i + 1}</span>

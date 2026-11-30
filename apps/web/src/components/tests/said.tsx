@@ -12,8 +12,8 @@ export interface Said {
   detail?: string;
 }
 
-const TEXT: Record<Tone, string> = { good: "text-good", bad: "text-bad", warn: "text-warn", live: "text-live", violet: "text-violet-600", quiet: "text-muted-foreground" };
-const DOT: Record<Tone, string> = { good: "bg-good-bar", bad: "bg-bad-mid", warn: "bg-warn-bar", live: "bg-live", violet: "bg-violet-600", quiet: "bg-foreground/30" };
+const TEXT: Record<Tone, string> = { good: "text-good", bad: "text-bad", warn: "text-warn", live: "text-live", violet: "text-live", quiet: "text-muted-foreground" };
+const DOT: Record<Tone, string> = { good: "bg-good-bar", bad: "bg-bad-mid", warn: "bg-warn-bar", live: "bg-live", violet: "bg-live", quiet: "bg-foreground/30" };
 
 const LINE = "“([^”]*)”";
 const REST = "([\\s\\S]*)";

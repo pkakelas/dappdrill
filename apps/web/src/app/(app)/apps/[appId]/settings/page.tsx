@@ -120,7 +120,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
 
       {learned.length > 0 && (
         <SettingsSection id="learned" title="What DappDrill learned" hint="Written down while exploring the app and generating tests, and read each time a test is generated or repaired. Take out any that are wrong.">
-          <ShowAll first={5} className="w-full divide-y rounded-xl border bg-card shadow-xs">
+          <ShowAll first={5} className="w-full divide-y rounded-xl border bg-card">
             {learned.map((n, i) => (
               <li key={i} className="flex items-start gap-3 px-4 py-2.5 text-sm">
                 <span className="min-w-0 flex-1 text-pretty whitespace-pre-line">

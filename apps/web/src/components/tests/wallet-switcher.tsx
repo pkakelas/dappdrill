@@ -38,12 +38,12 @@ export function WalletSwitcher({ appId, testId, tests, left }: { appId: string; 
               key={t.id}
               href={`/apps/${appId}/tests/${t.id}`}
               aria-current={current ? "page" : undefined}
-              className={cx(PILL, current ? "border-foreground/25 bg-foreground/[0.06] shadow-xs" : "border-transparent text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground")}
+              className={cx(PILL, current ? "border-live/25 bg-live-bg text-live" : "border-transparent text-muted-foreground hover:bg-foreground/[0.05] hover:text-foreground")}
             >
               <WalletIcon wallet={t.wallet} className="size-4" />
               {WALLET_NAME[t.wallet]}
               {t.word.mark === "repair" || t.word.mark === "answer" ? (
-                <span role="img" aria-label={t.word.label} title={t.word.label} className="inline-flex size-4 items-center justify-center rounded-[5px] bg-amber-500/10 text-amber-600">
+                <span role="img" aria-label={t.word.label} title={t.word.label} className="inline-flex size-4 items-center justify-center text-warn">
                   {t.word.mark === "repair" ? <Wrench className="size-2.5" aria-hidden="true" /> : <MessageCircleQuestion className="size-2.5" aria-hidden="true" />}
                 </span>
               ) : (

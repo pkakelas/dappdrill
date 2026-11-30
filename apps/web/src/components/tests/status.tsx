@@ -54,14 +54,15 @@ export function readLabel(r: TestRead): string {
 /** A line's control shows on hover where there is one, and always where there isn't. */
 export const REVEAL = "transition-opacity focus-within:opacity-100 has-[[data-state=open]]:opacity-100 [@media(hover:hover)]:opacity-0";
 
-const BOX: Record<TestState, string> = {
-  passed: "bg-emerald-500/10 text-emerald-600",
-  failed: "bg-rose-500/10 text-rose-600",
-  unverified: "bg-amber-500/10 text-amber-600",
-  running: "bg-sky-500/10",
-  queued: "bg-sky-500/10",
-  stopped: "bg-muted text-muted-foreground",
-  never: "bg-muted",
+/** The colour of a mark's glyph. A pass is the quietest of them, so what needs a look stands out. */
+const INK: Record<TestState, string> = {
+  passed: "text-good-bar",
+  failed: "text-bad",
+  unverified: "text-warn",
+  running: "",
+  queued: "",
+  stopped: "text-muted-foreground",
+  never: "",
 };
 
 /** The dot of something going on now. */
@@ -75,7 +76,7 @@ export function LiveDot({ small }: { small?: boolean }) {
 }
 
 function Glyph({ state, size }: { state: TestState; size: string }) {
-  const icon = { className: size, strokeWidth: 2.75, "aria-hidden": true };
+  const icon = { className: size, strokeWidth: 2.25, "aria-hidden": true };
   switch (state) {
     case "passed":
       return <Check {...icon} />;
@@ -98,11 +99,11 @@ function Glyph({ state, size }: { state: TestState; size: string }) {
   }
 }
 
-/** A result as a small tinted square, the New app page's tile at line size. `size="lg"` is for a test's own line, the default for a line inside a test. */
+/** A result as a coloured glyph with nothing around it. `size="lg"` is for a test's own line, the default for a line inside a test. */
 export function StateMark({ state, label, size = "sm", className }: { state: TestState; label?: string; size?: "sm" | "lg"; className?: string }) {
   return (
-    <span role="img" aria-label={label ?? STATE_LABEL[state]} className={cx("inline-flex shrink-0 items-center justify-center", size === "lg" ? "size-7 rounded-lg" : "size-5 rounded-md", BOX[state], className)}>
-      <Glyph state={state} size={size === "lg" ? "size-4" : "size-3"} />
+    <span role="img" aria-label={label ?? STATE_LABEL[state]} className={cx("inline-flex shrink-0 items-center justify-center", size === "lg" ? "size-7" : "size-5", INK[state], className)}>
+      <Glyph state={state} size={size === "lg" ? "size-4" : "size-3.5"} />
     </span>
   );
 }

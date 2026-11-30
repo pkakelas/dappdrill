@@ -156,8 +156,10 @@ export function WalletSlot({ appId, item, wallets, onWallets }: { appId: string;
             </>
           ) : (
             <>
-              <Bar kin={kin} of={wallets.length} />
-              <span className="hidden whitespace-nowrap sm:inline">{kin.length === wallets.length ? `All ${kin.length}` : `${kin.length} of ${wallets.length}`}</span>
+              {wallets.length <= SQUARES ? <Squares kin={kin} of={wallets.length} /> : <Bar kin={kin} of={wallets.length} />}
+              {(wallets.length > SQUARES || kin.length < wallets.length) && (
+                <span className="hidden whitespace-nowrap sm:inline">{kin.length === wallets.length ? `All ${kin.length}` : `${kin.length} of ${wallets.length}`}</span>
+              )}
             </>
           )}
         </button>
@@ -251,6 +253,23 @@ export function WalletSlot({ appId, item, wallets, onWallets }: { appId: string;
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Up to this many wallets, each is a square of its own; past it, one bar. */
+const SQUARES = 8;
+
+/** How a test went with each of its wallets, a small square each in the bar's order, then a hollow one for each of the app's `of` wallets it doesn't run with. */
+function Squares({ kin, of }: { kin: Kin[]; of: number }) {
+  return (
+    <span aria-hidden="true" className="flex shrink-0 gap-[3px]">
+      {spread(kin, BAR, kindOf).flatMap((g) =>
+        g.kin.map((k) => <span key={k.id} className={cx("size-1.5 rounded-[2px]", KIND[g.kind].dot, g.kind === "running" && "animate-pulse motion-reduce:animate-none")} />),
+      )}
+      {Array.from({ length: Math.max(0, of - kin.length) }, (_, i) => (
+        <span key={`none-${i}`} className="size-1.5 rounded-[2px] ring-1 ring-foreground/15 ring-inset" />
+      ))}
+    </span>
   );
 }
 

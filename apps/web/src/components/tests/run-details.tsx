@@ -23,7 +23,7 @@ export function SigningReviews({ reviews }: { reviews: SigningReview[] }) {
         <h2 className="text-sm font-medium">Signed in the wallet</h2>
         <span className="text-xs text-muted-foreground">{reviews.length === 1 ? "1 request" : `${reviews.length} requests`}</span>
       </div>
-      <ul className="divide-y rounded-xl border bg-card shadow-xs">
+      <ul className="divide-y rounded-xl border bg-card">
         {reviews.map((review) => (
           <li key={review.id}>
             <Review review={review} />

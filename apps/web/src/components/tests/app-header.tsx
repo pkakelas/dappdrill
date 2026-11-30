@@ -48,11 +48,11 @@ export function AppHeader({
   const more = chains.length - CHAIN_NAMES;
 
   return (
-    <header className="flex flex-col gap-6">
-      <div className="flex items-center gap-4">
-        <AppIcon appId={appId} name={name} className="size-12 rounded-xl" />
+    <header className="flex flex-col gap-5">
+      <div className="flex items-center gap-3.5">
+        <AppIcon appId={appId} name={name} className="size-11 rounded-xl text-lg" />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <h1 className="truncate text-2xl font-semibold tracking-tight">{name}</h1>
+          <h1 className="truncate text-xl font-semibold tracking-tight">{name}</h1>
           <a href={url} target="_blank" rel="noreferrer" className="inline-flex w-fit max-w-full items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
             <span className="truncate">{hostFromUrl(url)}</span>
             <ArrowUpRight aria-hidden="true" className="size-3.5 shrink-0 opacity-60" />
@@ -61,7 +61,7 @@ export function AppHeader({
         {action && <div className="shrink-0">{action}</div>}
       </div>
 
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-t pt-5 sm:flex sm:flex-wrap sm:gap-x-10">
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:flex sm:flex-wrap sm:gap-x-10">
         {chains.length > 0 && (
           <Fact label={chains.length === 1 ? "Chain" : "Chains"} href={settings("chains")} title={chains.length > CHAIN_NAMES ? chains.map(chainName).join(", ") : undefined}>
             <span className="flex -space-x-1">
@@ -87,7 +87,7 @@ export function AppHeader({
             title={[account.kept ? "Every test signs with this account" : "The account that pays each test's new account", account.balance && chains[0] ? `${account.balance} on ${chainName(chains[0])}` : ""].filter(Boolean).join(". ")}
             className="col-span-2"
           >
-            <span className="font-mono text-[13px] font-normal">{shortAddress(account.address)}</span>
+            <span className="font-mono text-xs">{shortAddress(account.address)}</span>
             {account.balance && (
               <>
                 <span aria-hidden="true" className="text-muted-foreground">
@@ -105,10 +105,10 @@ export function AppHeader({
 
 /** One thing the app is tested with: a small label over its value, which may open where it is set. */
 function Fact({ label, href, title, className, children }: { label: string; href?: string; title?: string; className?: string; children: ReactNode }) {
-  const value = "flex max-w-full min-w-0 items-center gap-1.5 text-sm font-medium whitespace-nowrap";
+  const value = "flex max-w-full min-w-0 items-center gap-1.5 text-[13px] whitespace-nowrap";
   return (
     <div className={cx("flex min-w-0 flex-col gap-1", className)} title={title}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-xs text-muted-foreground/80">{label}</dt>
       <dd className="min-w-0">
         {href ? (
           <Link href={href} className={cx(value, "w-fit underline-offset-4 hover:underline")}>

@@ -62,7 +62,7 @@ export function SettingsSection({ id, title, hint, children }: { id: string; tit
 }
 
 export function List({ children }: { children: ReactNode }) {
-  return <ul className="divide-y rounded-xl border bg-card shadow-xs">{children}</ul>;
+  return <ul className="divide-y rounded-xl border bg-card">{children}</ul>;
 }
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {

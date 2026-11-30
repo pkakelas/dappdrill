@@ -21,11 +21,11 @@ export interface StatusWord {
  */
 export function TestStatus({ word, meta, results, children }: { word: StatusWord; meta?: ReactNode; results?: ReactNode; children?: ReactNode }) {
   return (
-    <section aria-label="Status" className="divide-y rounded-xl border bg-card shadow-xs">
+    <section aria-label="Status" className="divide-y rounded-xl border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-3 sm:px-5">
         <div className="flex min-w-0 items-center gap-2.5 text-sm">
           {word.mark === "repair" || word.mark === "answer" ? (
-            <span role="img" aria-label={word.label} className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/10 text-amber-600">
+            <span role="img" aria-label={word.label} className="inline-flex size-7 shrink-0 items-center justify-center text-warn">
               {word.mark === "repair" ? <Wrench className="size-4" aria-hidden="true" /> : <MessageCircleQuestion className="size-4" aria-hidden="true" />}
             </span>
           ) : (

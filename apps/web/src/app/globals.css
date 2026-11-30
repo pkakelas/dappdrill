@@ -3,28 +3,29 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* shadcn/ui, neutral, with the soft tints of the New app page on top: good (Passed), bad (Failed,
- * Dangerous), warn (Couldn't verify, Check this), live (Running, Queued). */
+/* shadcn/ui on a warm grey (stone) with quiet status colours on top: good (Passed), bad (Failed,
+ * Dangerous), warn (Couldn't verify, Check this), live (Running, Queued). Colour goes where something
+ * needs a look; what passed stays close to grey. */
 :root {
   --radius: 0.625rem;
   --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --foreground: oklch(0.208 0.042 265.755);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: oklch(0.208 0.042 265.755);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
+  --popover-foreground: oklch(0.208 0.042 265.755);
+  --primary: oklch(0.208 0.042 265.755);
+  --primary-foreground: oklch(0.984 0.003 247.858);
+  --secondary: oklch(0.968 0.007 247.896);
+  --secondary-foreground: oklch(0.208 0.042 265.755);
+  --muted: oklch(0.968 0.007 247.896);
+  --muted-foreground: oklch(0.554 0.046 257.417);
+  --accent: oklch(0.962 0.018 272.314);
+  --accent-foreground: oklch(0.398 0.195 277.366);
+  --destructive: oklch(0.62 0.2 23);
+  --border: oklch(0.94 0.011 255);
+  --input: oklch(0.91 0.016 255);
+  --ring: oklch(0.585 0.233 277.117);
 }
 
 @theme inline {
@@ -58,20 +59,20 @@
 
 @theme {
   --color-red: #ff4a1f;
-  --color-good: #047857;
-  --color-good-bar: #34d399;
-  --color-bad: #c9184a;
-  --color-bad-ink: #9f1239;
-  --color-bad-soft: #fff5f7;
-  --color-bad-mid: #fb7190;
+  --color-good: #0f766e;
+  --color-good-bar: #14b8a6;
+  --color-bad: #e5484d;
+  --color-bad-ink: #c62a2f;
+  --color-bad-soft: #fff5f5;
+  --color-bad-mid: #f2777a;
   --color-warn: #b45309;
   --color-warn-bg: #fef3c7;
   --color-warn-soft: #fffbeb;
   --color-warn-bar: #f59e0b;
   --color-warn-ink: #78350f;
-  --color-live: #0369a1;
-  --color-live-bg: #e0f2fe;
-  --color-live-soft: #f0f9ff;
+  --color-live: #4f46e5;
+  --color-live-bg: #e0e7ff;
+  --color-live-soft: #f5f7ff;
 }
 
 @layer base {
@@ -102,7 +103,7 @@
 @layer components {
   /* One content width everywhere. */
   .page {
-    @apply mx-auto w-full max-w-6xl px-4 pt-8 pb-16 sm:px-6;
+    @apply mx-auto w-full max-w-5xl px-4 pt-8 pb-16 sm:px-6;
   }
 
   /* New app preview: greys the site down to its shape, with a clear band passing through. */

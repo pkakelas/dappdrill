@@ -117,7 +117,7 @@ export default async function RunsPage({ params }: { params: Promise<{ appId: st
       {anyActive && <AutoRefresh every={2000} />}
       <header className="flex flex-wrap items-end justify-between gap-x-10 gap-y-4">
         <div className="flex min-w-0 flex-col gap-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Runs</h1>
+          <h1 className="text-xl font-semibold tracking-tight">Runs</h1>
           <p className="text-pretty text-muted-foreground">Every time {app.name}&apos;s tests ran, were generated or were repaired.</p>
         </div>
         {history.length > 0 && <RunHistory runs={history} />}
@@ -125,10 +125,10 @@ export default async function RunsPage({ params }: { params: Promise<{ appId: st
       {rows.length === 0 ? (
         <Empty title="No runs yet">Run a test and it shows up here.</Empty>
       ) : (
-        <ul className="divide-y rounded-xl border bg-card shadow-xs">
+        <ul className="border-t py-1.5">
           {rows.map(({ batch: b, make: m }) =>
             b ? (
-              <li key={b.batchId} className="p-1.5">
+              <li key={b.batchId} className="px-1.5 py-px">
                 <div className={ROW}>
                   <StateMark state={batchMark(b)} size="lg" />
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -162,19 +162,19 @@ export default async function RunsPage({ params }: { params: Promise<{ appId: st
                       <BatchStatus batch={b} />
                     </span>
                   </div>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums" title={dateTime(b.startedAt)}>
+                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground/80 tabular-nums" title={dateTime(b.startedAt)}>
                     {plural(b.total, "result")} · {timeAgo(b.startedAt)}
                     {b.finishedAt && ` · ${minutesBetween(b.startedAt, b.finishedAt)}`}
                   </span>
                 </div>
               </li>
             ) : (
-              <li key={m.id} className="p-1.5">
+              <li key={m.id} className="px-1.5 py-px">
                 <div className={ROW}>
                   {m.status === "queued" || m.status === "running" ? (
                     <StateMark state={m.status} size="lg" />
                   ) : (
-                    <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <span className="inline-flex size-7 shrink-0 items-center justify-center text-muted-foreground/70">
                       {m.state.repair ? <Wrench className="size-4" aria-hidden="true" /> : <ListPlus className="size-4" aria-hidden="true" />}
                     </span>
                   )}
@@ -190,7 +190,7 @@ export default async function RunsPage({ params }: { params: Promise<{ appId: st
                       <MakeStatus make={m} appUrl={app.url} />
                     </span>
                   </div>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums" title={dateTime(m.at)}>
+                  <span className="shrink-0 font-mono text-[11px] text-muted-foreground/80 tabular-nums" title={dateTime(m.at)}>
                     {timeAgo(m.at)}
                     {m.finishedAt && ` · ${minutesBetween(m.at, m.finishedAt)}`}
                   </span>

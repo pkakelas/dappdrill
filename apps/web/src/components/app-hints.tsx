@@ -3,7 +3,7 @@
 import { formatHints, HINT_LABELS, parseHints } from "@/lib/hints";
 import { BadgeCheck, Ban, Bug, CircleDollarSign, Coins, History, ListPlus, LogIn, MapPin, NotebookPen, Plus, Route, UserRound, X, type LucideIcon } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
-import { Tile, type TINT } from "@/components/tests/tile";
+import { Tile } from "@/components/tests/tile";
 import { Button } from "@/components/ui/button";
 import { FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -16,16 +16,16 @@ const MAX_TESTS = 3;
 const TEST_EXAMPLES = ["e.g. Swap ETH for USDC", "e.g. Add liquidity to a pool", "e.g. Claim rewards"];
 /** `label` is the wording in the saved hints, and in the picker for the questions you unlock. */
 const CORE_TIPS = [
-  { id: "access", label: HINT_LABELS.access, question: "How do we get in?", detail: "Sign-in or invite steps.", placeholder: "e.g. Sign in with the wallet", icon: LogIn, tint: "violet" },
-  { id: "notes", label: HINT_LABELS.notes, question: "Additional notes", detail: "Anything that gets in the way of using the app.", placeholder: "e.g. A popup covers every page. Prices take a minute to load.", icon: NotebookPen, tint: "warn" },
+  { id: "access", label: HINT_LABELS.access, question: "How do we get in?", detail: "Sign-in or invite steps.", placeholder: "e.g. Sign in with the wallet", icon: LogIn },
+  { id: "notes", label: HINT_LABELS.notes, question: "Additional notes", detail: "Anything that gets in the way of using the app.", placeholder: "e.g. A popup covers every page. Prices take a minute to load.", icon: NotebookPen },
 ] as const;
 const MORE_TIPS = [
-  { id: "success", label: HINT_LABELS.success, question: "How do you know it worked?", detail: "What users see when it went right.", placeholder: "e.g. The swap shows up in History", icon: BadgeCheck, tint: "good" },
-  { id: "tokens", label: HINT_LABELS.tokens, question: "Which tokens and amounts?", detail: "What the tests should use.", placeholder: "e.g. USDC on Base, under 10 at a time", icon: CircleDollarSign, tint: "live" },
-  { id: "pages", label: HINT_LABELS.pages, question: "Any pages that are hard to find?", detail: "Not in the menu, or only behind a link.", placeholder: "e.g. /vaults/new", icon: MapPin, tint: "violet" },
-  { id: "changed", label: HINT_LABELS.changed, question: "What did you just change?", detail: "New or reworked parts of the app.", placeholder: "e.g. The new bridge page", icon: History, tint: "warn" },
-  { id: "breaks", label: HINT_LABELS.breaks, question: "What keeps breaking?", detail: "Bugs that came back.", placeholder: "e.g. Approvals on Arbitrum", icon: Bug, tint: "pink" },
-  { id: "avoid", label: HINT_LABELS.avoid, question: "What should we leave alone?", detail: "Pages or actions to skip.", placeholder: "e.g. The referral page", icon: Ban, tint: "pink" },
+  { id: "success", label: HINT_LABELS.success, question: "How do you know it worked?", detail: "What users see when it went right.", placeholder: "e.g. The swap shows up in History", icon: BadgeCheck },
+  { id: "tokens", label: HINT_LABELS.tokens, question: "Which tokens and amounts?", detail: "What the tests should use.", placeholder: "e.g. USDC on Base, under 10 at a time", icon: CircleDollarSign },
+  { id: "pages", label: HINT_LABELS.pages, question: "Any pages that are hard to find?", detail: "Not in the menu, or only behind a link.", placeholder: "e.g. /vaults/new", icon: MapPin },
+  { id: "changed", label: HINT_LABELS.changed, question: "What did you just change?", detail: "New or reworked parts of the app.", placeholder: "e.g. The new bridge page", icon: History },
+  { id: "breaks", label: HINT_LABELS.breaks, question: "What keeps breaking?", detail: "Bugs that came back.", placeholder: "e.g. Approvals on Arbitrum", icon: Bug },
+  { id: "avoid", label: HINT_LABELS.avoid, question: "What should we leave alone?", detail: "Pages or actions to skip.", placeholder: "e.g. The referral page", icon: Ban },
 ] as const;
 const TIPS = [...CORE_TIPS, ...MORE_TIPS];
 type Tip = (typeof TIPS)[number];
@@ -48,7 +48,6 @@ function KeyWarning() {
 
 type HintRowProps = {
   icon: LucideIcon;
-  tint: keyof typeof TINT;
   title: string;
   detail: ReactNode;
   htmlFor?: string;
@@ -60,14 +59,14 @@ type HintRowProps = {
 };
 
 /** Label on the left, input on the right. When split, the input lines up with the browser above it. */
-function HintRow({ icon, tint, title, detail, htmlFor, index, shown, split, className, children }: HintRowProps) {
+function HintRow({ icon, title, detail, htmlFor, index, shown, split, className, children }: HintRowProps) {
   return (
     <div
       style={{ transitionDelay: shown ? `${150 + index * 80}ms` : undefined }}
       className={cn("grid gap-3 transition-[opacity,translate] sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-8", split && "lg:grid-cols-2", MOTION, !shown && "translate-y-6 opacity-0", className)}
     >
       <div className="flex gap-3">
-        <Tile icon={icon} tint={tint} />
+        <Tile icon={icon} />
         <div className="flex flex-col gap-0.5">
           {htmlFor ? <FieldLabel htmlFor={htmlFor}>{title}</FieldLabel> : <p className="text-sm leading-snug font-medium">{title}</p>}
           <div className="text-sm text-muted-foreground">{detail}</div>
@@ -131,7 +130,7 @@ type TipRowProps = { tip: Tip; value: string; onChange: (value: string) => void;
 function TipRow({ tip, value, onChange, onRemove, focus, ...row }: TipRowProps) {
   const field = { id: `tip-${tip.id}`, placeholder: tip.placeholder, value };
   return (
-    <HintRow icon={tip.icon} tint={tip.tint} title={tip.question} detail={tip.detail} htmlFor={field.id} {...row}>
+    <HintRow icon={tip.icon} title={tip.question} detail={tip.detail} htmlFor={field.id} {...row}>
       {tip.id === "notes" ? (
         <Textarea {...field} rows={2} maxLength={Math.max(NOTES_MAX, value.length)} onChange={(event) => onChange(event.target.value)} className={cn("min-h-20 resize-none px-3.5 py-3", HINT_FIELD)} />
       ) : (
@@ -192,10 +191,10 @@ export function HintRows({ hints, account, shown = true, split = false, rowClass
   return (
     <div className={cn("flex flex-col gap-7", className)}>
       <input type="hidden" name="hints" value={hints.text} readOnly />
-      <HintRow icon={Route} tint="live" title="What should we focus on?" detail="What users do in your app that matters most." htmlFor="test-0" index={0} {...row}>
+      <HintRow icon={Route} title="What should we focus on?" detail="What users do in your app that matters most." htmlFor="test-0" index={0} {...row}>
         <TestList tests={tests} onChange={setTests} />
       </HintRow>
-      <HintRow icon={Coins} tint="good" title="How do we get test funds?" detail="We'll look for a way ourselves, but a hint helps." htmlFor="funding" index={1} {...row}>
+      <HintRow icon={Coins} title="How do we get test funds?" detail="We'll look for a way ourselves, but a hint helps." htmlFor="funding" index={1} {...row}>
         <Textarea
           id="funding"
           name="funding"
@@ -209,7 +208,7 @@ export function HintRows({ hints, account, shown = true, split = false, rowClass
         {looksLikeKey(funding) && <KeyWarning />}
       </HintRow>
       {account && (
-        <HintRow icon={UserRound} tint="violet" title="Which account do the tests use?" detail="A new one for every test, or one that is kept." index={2} {...row}>
+        <HintRow icon={UserRound} title="Which account do the tests use?" detail="A new one for every test, or one that is kept." index={2} {...row}>
           {account}
         </HintRow>
       )}
@@ -231,7 +230,7 @@ export function HintRows({ hints, account, shown = true, split = false, rowClass
       {locked.length > 0 && (
         <HintRow
           icon={ListPlus}
-          tint="quiet"
+         
           title="The more you answer now, the less you do later"
           detail={
             <div className="flex items-center gap-2.5 pt-1">
