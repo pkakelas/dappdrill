@@ -34,6 +34,9 @@ docker compose logs -f worker   # "ready: real engine, … served on port 8080"
 docker compose exec db cat /certs/server.crt   # the DATABASE_CA for Vercel
 ```
 
+Making and repairing tests needs Claude: put a Claude Code login in `CLAUDE_CODE_OAUTH_TOKEN` (run
+`claude setup-token` on your own machine) or an API key in `ANTHROPIC_API_KEY`. Running tests needs neither.
+
 The first start makes the database's certificate, builds the worker image (Chromium, the wallet extensions) and
 applies the migrations. To update: `git pull && docker compose up -d --build`.
 
