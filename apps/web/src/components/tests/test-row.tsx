@@ -108,7 +108,7 @@ export function TestRow({
   // The last words on the line give way to its actions; a status with a time after it stays, unless the line under
   // the name already says what went wrong.
   const stays = item.now || item.note ? undefined : item.when ? item.label : undefined;
-  const gives = item.now ? undefined : (item.when ?? item.label);
+  const gives = item.now ?? item.when ?? item.label;
   const several = wallets.length > 1;
   // Which wallets went another way says more than why one of them did, which pointing at its wallets tells.
   const spread = several ? walletNote(item.kin) : undefined;
@@ -153,12 +153,11 @@ export function TestRow({
           </div>
           <span className={cx("flex shrink-0 items-center gap-2.5 text-xs tabular-nums", open && "h-7")}>
             <RunHistory recent={item.recent} running={active} />
-            {item.now && <span className="hidden font-medium text-live sm:inline">{item.now}</span>}
             {stays && <span className={cx("hidden font-medium whitespace-nowrap sm:inline", item.tone)}>{stays}</span>}
-            {/* One width on every line, so the times and the wallets after them stand in columns. */}
+            {/* One width on every line, so the run history, the times and the wallets after them stand in columns. Where a run going now is at stands where the time does. */}
             <span className="relative flex items-center justify-end sm:w-36">
-              {gives && <span className={cx("hidden whitespace-nowrap sm:inline", item.when ? "font-mono text-[11px] text-muted-foreground/80" : cx("font-medium", item.tone), GIVES_WAY)}>{gives}</span>}
-              <span data-acts className={cx("relative z-10 flex items-center", !active && TAKES_OVER)}>
+              {gives && <span className={cx("hidden whitespace-nowrap sm:inline", item.now ? "font-medium text-live" : item.when ? "font-mono text-[11px] text-muted-foreground/80" : cx("font-medium", item.tone), GIVES_WAY)}>{gives}</span>}
+              <span data-acts className={cx("relative z-10 flex items-center", TAKES_OVER)}>
                 <RunButton target={{ appId, testIds: item.ids }} active={active} label={item.ids.length > 1 ? `Run with ${item.ids.length} wallets` : "Run test"} />
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
