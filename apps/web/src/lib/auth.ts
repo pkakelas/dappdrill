@@ -6,6 +6,7 @@ import { nextCookies } from "better-auth/next-js";
 import { organization as organizations } from "better-auth/plugins/organization";
 import { sendEmail } from "./email";
 import { env } from "./env";
+import { inviteEmail } from "./invite-email";
 import { INVITE_DAYS, personalOrgName, provisionOrganization, stopOrganizationJobs } from "./organizations";
 
 export const auth = betterAuth({
@@ -41,19 +42,10 @@ export const auth = betterAuth({
       invitationExpiresIn: INVITE_DAYS * 24 * 60 * 60,
       // Inviting the same email again replaces the old invite (new link, new role).
       cancelPendingInvitationsOnReInvite: true,
-      sendInvitationEmail: async ({ id, email, organization, inviter }) => {
-        const who = inviter.user.name || inviter.user.email;
-        await sendEmail({
-          to: email,
-          subject: `${who} invited you to ${organization.name} on DappDrill`,
-          text:
-            [
-              `${who} invited you to join ${organization.name} on DappDrill.`,
-              `DappDrill tests web3 apps the way their users use them: with a wallet, on the app's own chains.`,
-              `Accept the invite: ${env.appUrl}/invite/${id}`,
-              `No account yet? The link lets you make one. Use ${email}: the invite works for that address only, for ${INVITE_DAYS} days.`,
-            ].join("\n\n") + "\n",
-        });
+      sendInvitationEmail: async ({ id, email, role, organization, inviter, invitation }) => {
+        const { name, email: from } = inviter.user;
+        const url = `${env.appUrl}/invite/${id}`;
+        await sendEmail({ to: email, ...inviteEmail({ url, email, role, org: organization.name, inviter: { name, email: from }, expiresAt: new Date(invitation.expiresAt) }) });
       },
       organizationHooks: {
         beforeDeleteOrganization: async ({ organization }) => stopOrganizationJobs(organization.id),
