@@ -31,7 +31,29 @@ const SEARCH_FROM = 8;
  * (`wallets`, the ones any test runs with), the list can be narrowed to one wallet's tests, `wallet` at first, and
  * then run as it is.
  */
-export function TestList({ appId, appUrl, items: all, wallets, wallet: first, making = [], now, lastRun, fresh, add }: { appId: string; appUrl: string; items: TestItem[]; wallets: WalletId[]; wallet?: WalletId; making?: MakingItem[]; now: number; lastRun?: string; fresh: number; add?: ReactNode }) {
+export function TestList({
+  appId,
+  appUrl,
+  items: all,
+  wallets,
+  wallet: first,
+  making = [],
+  now,
+  lastRun,
+  fresh,
+  add,
+}: {
+  appId: string;
+  appUrl: string;
+  items: TestItem[];
+  wallets: WalletId[];
+  wallet?: WalletId;
+  making?: MakingItem[];
+  now: number;
+  lastRun?: string;
+  fresh: number;
+  add?: ReactNode;
+}) {
   const [filter, setFilter] = useState<Kind>();
   const [wallet, setWallet] = useState(first && wallets.includes(first) ? first : undefined);
   const [choosing, setChoosing] = useState<ListItem>();
@@ -93,7 +115,6 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
     <TestRow
       key={item.family}
       appId={appId}
-      appUrl={appUrl}
       item={item}
       wallets={wallet ? [] : wallets}
       open={opened.has(item.family)}
@@ -173,19 +194,23 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
         </div>
       )}
 
-      {/* One list under a line: the line that adds a test, the tests being generated, then the tests, under their groups when they name any. Lines only between groups. */}
-      <div className="divide-y border-t">
-        {add && here && <div className="px-1.5 py-1.5">{add}</div>}
-        {coming.length > 0 && (
-          <ul>
-            {coming.map((item) => (
-              <MakingRow key={item.id} appUrl={appUrl} item={item} open={opened.has(item.id)} onOpen={() => setOpened(toggle(opened, item.id, !opened.has(item.id)))} now={now} />
-            ))}
-          </ul>
+      {/* Each group one panel with its heading on top: first the line that adds a test with the tests being generated, then the groups, or all the tests in one panel when they name none. */}
+      <div className="flex flex-col gap-4">
+        {((add && here) || coming.length > 0) && (
+          <div className={PANEL}>
+            {add && here && <div className="p-1.5">{add}</div>}
+            {coming.length > 0 && (
+              <ul className={cx("divide-y", add && here && "border-t")}>
+                {coming.map((item) => (
+                  <MakingRow key={item.id} appUrl={appUrl} item={item} open={opened.has(item.id)} onOpen={() => setOpened(toggle(opened, item.id, !opened.has(item.id)))} now={now} />
+                ))}
+              </ul>
+            )}
+          </div>
         )}
         {groups.length > 0
           ? sections.map((s) => (
-              <section key={s.name ?? ""} aria-label={s.name ?? NO_GROUP} className="pb-3">
+              <section key={s.name ?? ""} aria-label={s.name ?? NO_GROUP} className={PANEL}>
                 <GroupHead
                   appId={appId}
                   name={s.name}
@@ -197,6 +222,7 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
                   onSelect={() => setSelected(new Set([...selected, ...s.tests.map((t) => t.family)]))}
                   onRename={() => setRenaming(s.name)}
                 >
+                  <Spread tests={s.tests} />
                   {KINDS.flatMap((k) => {
                     const n = s.tests.filter((t) => is(t, k.kind)).length;
                     return n > 0
@@ -209,12 +235,12 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
                       : [];
                   })}
                 </GroupHead>
-                {!closed(s.name) && <ul>{s.tests.map(row)}</ul>}
+                {!closed(s.name) && <ul className="divide-y">{s.tests.map(row)}</ul>}
               </section>
             ))
-          : shown.length > 0 && <ul className="py-1.5">{shown.map(row)}</ul>}
+          : shown.length > 0 && <ul className={cx(PANEL, "divide-y")}>{shown.map(row)}</ul>}
         {shown.length + coming.length === 0 && items.length > 0 && (
-          <p className="px-4 py-10 text-center text-sm text-muted-foreground">
+          <p className="rounded-xl border border-dashed px-4 py-10 text-center text-sm text-muted-foreground">
             {words ? `No test matches “${query.trim()}”${at ? " among these" : ""}.` : "No test stands this way now."}{" "}
             <button type="button" onClick={() => narrow({ filter: undefined, query: "" })} className="font-medium text-foreground underline-offset-4 hover:underline">
               Show all tests
@@ -240,6 +266,23 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
       <RunAgainst appId={appId} appUrl={appUrl} test={against} onClose={() => setAgainst(undefined)} />
       <TestWallets test={choosing} onClose={() => setChoosing(undefined)} />
     </section>
+  );
+}
+
+/** A framed part of the list. Clipped rather than hidden, so an opened test's page can still stay in sight while its steps scroll. */
+const PANEL = "overflow-clip rounded-xl border bg-card";
+
+/** How a group's tests stand, as one bar split by how many stand each way. */
+function Spread({ tests }: { tests: TestItem[] }) {
+  const parts = KINDS.filter((k) => k.kind !== "running")
+    .map((k) => ({ ...k, n: tests.filter((t) => t.stands === k.kind).length }))
+    .filter((k) => k.n > 0);
+  return (
+    <span aria-hidden="true" className="flex h-1.5 w-20 shrink-0 gap-px overflow-hidden rounded-full">
+      {parts.map((k) => (
+        <span key={k.kind} className={cx("h-full basis-0", k.dot)} style={{ flexGrow: k.n }} />
+      ))}
+    </span>
   );
 }
 

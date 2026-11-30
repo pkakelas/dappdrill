@@ -53,8 +53,7 @@ export function useFolded(appId: string): [ReadonlySet<string>, (next: ReadonlyS
 }
 
 /**
- * The heading of a group in the app's list, set apart from the tests under it by the space above it and the line
- * between groups: pressing it opens and closes the group. Then how many tests it has and how they stand (`children`), the button
+ * The heading of a group in the app's list, the band on top of the group's panel: pressing it opens and closes the group. Then how many tests it has and how they stand (`children`), the button
  * that runs them all, and what else can be done with the group.
  * `name` unset is the tests that name no group.
  */
@@ -88,19 +87,14 @@ export function GroupHead({
   const [error, setError] = useState<string>();
   const title = name ?? NO_GROUP;
   return (
-    <div className="group/head relative flex min-h-12 items-center gap-2.5 px-4 pt-5 pb-1.5">
+    <div className={cx("group/head relative flex min-h-12 items-center gap-2.5 bg-muted/50 py-1.5 pr-3 pl-4", open && "border-b")}>
       <span className="flex min-w-0 items-baseline gap-2">
-        <button
-          type="button"
-          aria-expanded={open}
-          onClick={onToggle}
-          className={cx("min-w-0 cursor-pointer truncate text-left text-sm font-medium outline-none after:absolute after:inset-0 focus-visible:underline", !name && "text-muted-foreground")}
-        >
+        <button type="button" aria-expanded={open} onClick={onToggle} className={cx("min-w-0 cursor-pointer truncate text-left text-sm font-medium outline-none after:absolute after:inset-0 focus-visible:underline", !name && "text-muted-foreground")}>
           {title}
         </button>
         <span className="shrink-0 text-xs text-muted-foreground/80 tabular-nums">{count}</span>
       </span>
-      <p className="hidden min-w-0 flex-1 items-center gap-x-3 overflow-hidden pl-1 text-xs whitespace-nowrap sm:flex">{children}</p>
+      <p className="hidden min-w-0 flex-1 items-center gap-x-3 overflow-hidden pl-2 text-xs whitespace-nowrap sm:flex">{children}</p>
       <span className="relative z-10 ml-auto flex shrink-0 items-center">
         <RunButton target={{ appId, testIds }} active={running > 0} label={name ? `Run ${name}` : "Run these tests"} />
         <DropdownMenu>

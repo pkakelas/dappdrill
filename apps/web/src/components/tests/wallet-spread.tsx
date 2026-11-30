@@ -116,10 +116,13 @@ export function WalletSlot({ appId, item, wallets, onWallets }: { appId: string;
   const point = (on: boolean) => (e: PointerEvent) => {
     if (e.pointerType !== "mouse" || (open && pressed.current)) return;
     clearTimeout(timer.current);
-    timer.current = setTimeout(() => {
-      if (on) pressed.current = false;
-      setOpen(on);
-    }, on ? 250 : 150);
+    timer.current = setTimeout(
+      () => {
+        if (on) pressed.current = false;
+        setOpen(on);
+      },
+      on ? 250 : 150,
+    );
   };
   const close = () => {
     clearTimeout(timer.current);
@@ -146,7 +149,7 @@ export function WalletSlot({ appId, item, wallets, onWallets }: { appId: string;
             pressed.current = true;
             setOpen(true);
           }}
-          className="relative z-10 flex h-7 min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-xs text-muted-foreground tabular-nums outline-none transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-foreground/[0.05] data-[state=open]:text-foreground sm:w-36"
+          className="relative z-10 flex h-7 min-w-0 shrink-0 cursor-pointer items-center gap-2 rounded-md px-1.5 text-xs text-muted-foreground tabular-nums outline-none transition-colors hover:bg-foreground/[0.05] hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[state=open]:bg-foreground/[0.05] data-[state=open]:text-foreground sm:w-28 sm:justify-end"
         >
           {one ? (
             <>
@@ -157,21 +160,13 @@ export function WalletSlot({ appId, item, wallets, onWallets }: { appId: string;
           ) : (
             <>
               {wallets.length <= SQUARES ? <Squares kin={kin} of={wallets.length} /> : <Bar kin={kin} of={wallets.length} />}
-              {(wallets.length > SQUARES || kin.length < wallets.length) && (
-                <span className="hidden whitespace-nowrap sm:inline">{kin.length === wallets.length ? `All ${kin.length}` : `${kin.length} of ${wallets.length}`}</span>
-              )}
+              {/* A hollow square says which wallets it doesn't run with; a bar needs the count. */}
+              {wallets.length > SQUARES && <span className="hidden whitespace-nowrap sm:inline">{kin.length === wallets.length ? `All ${kin.length}` : `${kin.length} of ${wallets.length}`}</span>}
             </>
           )}
         </button>
       </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        className="w-80 p-0"
-        onPointerEnter={point(true)}
-        onPointerLeave={point(false)}
-        onOpenAutoFocus={(e) => !pressed.current && e.preventDefault()}
-        onCloseAutoFocus={(e) => !pressed.current && e.preventDefault()}
-      >
+      <PopoverContent align="end" className="w-80 p-0" onPointerEnter={point(true)} onPointerLeave={point(false)} onOpenAutoFocus={(e) => !pressed.current && e.preventDefault()} onCloseAutoFocus={(e) => !pressed.current && e.preventDefault()}>
         <div className="border-b px-3 py-2.5">
           <p className="text-[13px] font-medium">{runsWith(kin, wallets.length)}</p>
           {idle && <p className="mt-1 text-xs text-pretty text-muted-foreground">{notAsked(kin)}</p>}
@@ -263,9 +258,7 @@ const SQUARES = 8;
 function Squares({ kin, of }: { kin: Kin[]; of: number }) {
   return (
     <span aria-hidden="true" className="flex shrink-0 gap-[3px]">
-      {spread(kin, BAR, kindOf).flatMap((g) =>
-        g.kin.map((k) => <span key={k.id} className={cx("size-1.5 rounded-[2px]", KIND[g.kind].dot, g.kind === "running" && "animate-pulse motion-reduce:animate-none")} />),
-      )}
+      {spread(kin, BAR, kindOf).flatMap((g) => g.kin.map((k) => <span key={k.id} className={cx("size-1.5 rounded-[2px]", KIND[g.kind].dot, g.kind === "running" && "animate-pulse motion-reduce:animate-none")} />))}
       {Array.from({ length: Math.max(0, of - kin.length) }, (_, i) => (
         <span key={`none-${i}`} className="size-1.5 rounded-[2px] ring-1 ring-foreground/15 ring-inset" />
       ))}

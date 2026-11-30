@@ -17,7 +17,6 @@ export function standsAs(test: TestRow, read: TestRead, settled?: TestRunRow): S
   return read.settled;
 }
 
-
 /** A line as the list draws it. `shot` is the page after it in the run the lines read from. */
 export type ItemLine = Pick<ViewLine, "key" | "kind" | "text" | "state" | "label" | "note" | "tone"> & { shot?: string };
 
@@ -55,6 +54,8 @@ export interface TestItem {
   note?: { text: string; tone: string };
   /** How long its last run took and when it ended: "12s · 2 h ago". */
   when?: string;
+  /** How its last finished runs went, newest first. */
+  recent: RunStatus[];
   /** Made ready by the tests being generated now. */
   fresh: boolean;
   lines: ItemLine[];
@@ -131,6 +132,7 @@ export function testItem({ test, read, stands, settled, latest, recent, fresh, h
     now,
     note,
     when: run?.finishedAt ? [took, timeAgo(run.finishedAt)].filter(Boolean).join(" · ") : undefined,
+    recent,
     fresh,
     lines: viewLines("l", test.steps, lined, url, result?.values, running).map(({ key, kind, text, state, label, note, tone, shot }) => ({
       key,
