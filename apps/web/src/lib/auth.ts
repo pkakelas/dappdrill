@@ -46,7 +46,13 @@ export const auth = betterAuth({
         await sendEmail({
           to: email,
           subject: `${who} invited you to ${organization.name} on DappDrill`,
-          text: `${who} invited you to join ${organization.name} on DappDrill.\n\nAccept the invite: ${env.appUrl}/invite/${id}\n\nThe link works for ${INVITE_DAYS} days, for ${email} only.\n`,
+          text:
+            [
+              `${who} invited you to join ${organization.name} on DappDrill.`,
+              `DappDrill tests web3 apps the way their users use them: with a wallet, on the app's own chains.`,
+              `Accept the invite: ${env.appUrl}/invite/${id}`,
+              `No account yet? The link lets you make one. Use ${email}: the invite works for that address only, for ${INVITE_DAYS} days.`,
+            ].join("\n\n") + "\n",
         });
       },
       organizationHooks: {

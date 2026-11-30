@@ -19,6 +19,8 @@ export const env = {
   siteUrl: (process.env.SITE_URL ?? "http://localhost:3100").replace(/\/$/, ""),
   /** Treats localhost as a verified domain. */
   dev: process.env.DAPPDRILL_DEV === "1",
+  /** Emails really go out (invites, password resets); without SMTP_URL they are only printed to the console. */
+  emailEnabled: Boolean(process.env.SMTP_URL),
   googleEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
   /** ARTIFACTS_DIR is relative to the repo root, like every other path in .env. */
   artifactsDir: isAbsolute(artifacts) ? artifacts : resolve(repoRoot(), artifacts),

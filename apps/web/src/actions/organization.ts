@@ -125,7 +125,8 @@ export async function inviteAction(_prev: ActionResult, form: FormData): Promise
   const res = await ask(async () => auth.api.createInvitation({ body: { email: email.data, role: role.data, organizationId: a.org.id }, headers: await headers() }));
   if ("error" in res) return res;
   revalidatePath("/organization");
-  return { ok: `Invite sent to ${email.data}. You can also share the link, which only they can use:`, secret: `${env.appUrl}/invite/${res.data.id}` };
+  const ok = env.emailEnabled ? `Invite sent to ${email.data}. You can also share the link, which only they can use:` : `No email is set up here, so nothing was sent to ${email.data}. Share the link with them, which only they can use:`;
+  return { ok, secret: `${env.appUrl}/invite/${res.data.id}` };
 }
 
 export async function cancelInviteAction(invitationId: string): Promise<{ error?: string }> {
