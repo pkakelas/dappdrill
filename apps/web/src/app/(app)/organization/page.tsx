@@ -162,18 +162,9 @@ export default async function OrganizationPage() {
         </p>
       </SettingsSection>
 
-      <SettingsSection id="wallets" title="Test wallets" hint="What a kept account signs with when its app has no key of its own. They hold only what you send them.">
+      <SettingsSection id="wallets" title="Test wallets" hint="What a kept account signs with when its app has no key of its own. It holds only what you send it.">
         <List>
-          <Row title="Test account A" detail={<Addr value={wallets?.accountAAddress} chars={6} />} aside={wallets && <CopyButton text={wallets.accountAAddress} label="Copy" />} />
-          <Row
-            title="Test account B"
-            detail={
-              <>
-                <Addr value={wallets?.accountBAddress} chars={6} /> · used for account-switch tests
-              </>
-            }
-            aside={wallets && <CopyButton text={wallets.accountBAddress} label="Copy" />}
-          />
+          <Row title="Test account" detail={<Addr value={wallets?.accountAAddress} chars={6} />} aside={wallets && <CopyButton text={wallets.accountAAddress} label="Copy" />} />
           <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
             <div className="flex min-w-0 flex-col gap-0.5">
               <span className="text-sm font-medium">Embedded wallet login</span>
