@@ -409,6 +409,11 @@ export const TestResult = z.object({
    */
   repairable: z.boolean().default(false),
   signingReviews: z.array(SigningReview).default([]),
+  /**
+   * What the app asked the wallet for while the test ran, from opening its page on, each once: to connect, to switch
+   * network, to sign. Empty when it asked nothing; missing from results kept before this was recorded.
+   */
+  walletAsked: z.array(z.enum(["connect", "switch", "sign"])).optional(),
   /** A failure is run once more before it counts; true when this result is that second run. */
   rerun: z.boolean().default(false),
   /** Why the first run failed, when this is the second. */

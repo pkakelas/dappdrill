@@ -1,9 +1,9 @@
-import { chainName, shortAddress, WALLET_NAME, type WalletProfileId } from "@dappdrill/core";
+import { chainName, shortAddress } from "@dappdrill/core";
 import { ArrowUpRight } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cx } from "@/components/ui";
-import { ChainIcon, WalletIcon } from "@/components/web3-icons";
+import { ChainIcon } from "@/components/web3-icons";
 import { hostFromUrl } from "@/lib/format";
 import { AppIcon } from "./app-icon";
 
@@ -28,7 +28,6 @@ export function AppHeader({
   appId,
   name,
   url,
-  wallet,
   chains,
   chainUnseen,
   account,
@@ -37,7 +36,6 @@ export function AppHeader({
   appId: string;
   name: string;
   url: string;
-  wallet?: WalletProfileId;
   /** The chains the owner named or the app was seen to use, the first being the one the wallet starts on. */
   chains: number[];
   /** The app was explored and asked the wallet for no chain, so nothing is known yet. */
@@ -64,12 +62,6 @@ export function AppHeader({
       </div>
 
       <dl className="grid grid-cols-2 gap-x-6 gap-y-4 border-t pt-5 sm:flex sm:flex-wrap sm:gap-x-10">
-        {wallet && (
-          <Fact label="Wallet listed as" href={settings("listed-as")} title="The name the DappDrill wallet goes by in your app">
-            <WalletIcon wallet={wallet} className="size-4" />
-            {WALLET_NAME[wallet]}
-          </Fact>
-        )}
         {chains.length > 0 && (
           <Fact label={chains.length === 1 ? "Chain" : "Chains"} href={settings("chains")} title={chains.length > CHAIN_NAMES ? chains.map(chainName).join(", ") : undefined}>
             <span className="flex -space-x-1">

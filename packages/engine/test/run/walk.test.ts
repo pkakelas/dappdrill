@@ -50,7 +50,14 @@ describe("a run with no model", () => {
     const [result] = out.tests;
     expect(result).toMatchObject({ outcome: "passed", repairable: false, costUsd: 0 });
     expect(result!.steps.map((s) => [s.status, s.by])).toEqual([["pass", "code"], ["pass", "code"], ["pass", "code"]]);
+    expect(result!.walletAsked).toContain("connect");
+    expect(result!.walletAsked).not.toContain("sign");
     expect(out.costUsd).toBe(0);
+  }, 120_000);
+
+  it("says a test that only reads the page asked the wallet for nothing", async () => {
+    const out = await run({ tests: [test("reads", [{ type: "check", by: "code", claim: "Nothing is deposited yet.", expect: { kind: "hides", text: "Deposited" } }])] });
+    expect(out.tests[0]).toMatchObject({ outcome: "passed", walletAsked: [] });
   }, 120_000);
 
   it("stops at a line that isn't code yet, and says the test can be repaired", async () => {

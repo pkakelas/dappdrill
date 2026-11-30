@@ -147,7 +147,6 @@ export default async function AppPage({ params, searchParams }: { params: Promis
           appId={appId}
           name={app.name}
           url={app.url}
-          wallet={app.settings.wallets[0]}
           chains={used.map((c) => c.id)}
           chainUnseen={chainUnseen}
           account={account}

@@ -1,4 +1,4 @@
-import { formatDuration, type Done, type WalletId } from "@dappdrill/core";
+import { formatDuration, type Done, type TestResult, type WalletId } from "@dappdrill/core";
 import { rowWallet, type makes, type RunStatus, type TestRow, type TestRunRow } from "@dappdrill/db";
 import { artifactUrl } from "@/lib/artifacts";
 import { tidy, timeAgo } from "@/lib/format";
@@ -61,6 +61,8 @@ export interface TestItem {
   /** The lines were edited after the last result, so they don't say how each went. */
   stale: boolean;
   found?: Found;
+  /** What the app asked the wallet for in its last run that did every line and passed; nothing when no such run says. */
+  asked?: NonNullable<TestResult["walletAsked"]>;
   video: string | null;
   poster: string | null;
 }
@@ -111,6 +113,8 @@ export function testItem({ test, read, stands, settled, latest, recent, fresh, h
   const found: Found | undefined = repair ? undefined : fault ? { title: tidy(fault.what), expected: tidy(fault.expected), saw: fault.saw === fault.what ? undefined : tidy(fault.saw) } : told && !atLine ? { why: tidy(told) } : undefined;
   const note = fault ? { text: tidy(fault.what), tone: "text-bad-ink" } : told ? { text: tidy(shortReason(told, failed)), tone: failed ? "text-bad-ink" : "text-muted-foreground" } : undefined;
   const took = settled?.result && !repair ? formatDuration(settled.result.durationMs) : undefined;
+  // Only a run that did every line of the test says all it asks of the wallet.
+  const whole = settled?.result?.outcome === "passed" && settled.result.steps.length === test.steps.length ? settled.result : undefined;
 
   return {
     id: test.id,
@@ -140,6 +144,7 @@ export function testItem({ test, read, stands, settled, latest, recent, fresh, h
     })),
     stale: Boolean(result && !lined),
     found,
+    asked: whole?.walletAsked,
     video: running ? null : url(result?.video),
     poster: url(result?.steps.findLast((s) => s.screenshot)?.screenshot),
   };

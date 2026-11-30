@@ -217,7 +217,9 @@ async function run(test: Test, ends: Canned["ends"], going: Going, onLine?: (ind
   }
   const signs = /deposit|withdraw|claim/i.test(test.name) && !/more than|reject/i.test(test.name);
   const signingReviews = signs ? [review(test, ends === "dangerous")] : [];
-  const base = { testId: test.id, wallet: { id: walletOf(test) }, steps, values: {}, cleanup: [], reset: resetOf(going), signingReviews, rerun: false, durationMs: Date.now() - t0, costUsd: 0 };
+  // A test that signs asks for that; one about the wallet itself asks to connect or switch; the rest ask nothing.
+  const walletAsked = signs ? (["sign"] as const) : /connect|switch|network|wallet/i.test(test.name) ? (["connect", "switch"] as const) : [];
+  const base = { testId: test.id, wallet: { id: walletOf(test) }, steps, values: {}, cleanup: [], reset: resetOf(going), signingReviews, walletAsked: [...walletAsked], rerun: false, durationMs: Date.now() - t0, costUsd: 0 };
   if (stopsAt >= 0) return { ...base, outcome: "unverified", reason: `“${sentence(test.steps[stopsAt]!)}”: ${NOT_CODE}`, repairable: true };
   const reason =
     ends === "fails"

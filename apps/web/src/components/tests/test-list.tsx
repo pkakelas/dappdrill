@@ -1,52 +1,35 @@
 "use client";
 
 import { DEFAULT_WALLET, WALLET_NAME, type WalletId } from "@dappdrill/core";
-import { Check, ChevronDown, ListChevronsDownUp, ListChevronsUpDown, Search } from "lucide-react";
+import { ChevronDown, ListChevronsDownUp, ListChevronsUpDown, Search, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { cx } from "@/components/ui";
 import { Button } from "@/components/ui/button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { WalletIcon } from "@/components/web3-icons";
 import { plural } from "@/lib/format";
-import { LiveDot } from "./status";
 import { DeleteTests, RunAgainst, SelectionBar, type Picked } from "./test-bulk";
 import { GroupHead, MoveTests, NO_GROUP, RenameGroup, useFolded } from "./test-groups";
-import { listItems, type ListItem, type Stands } from "./list-items";
+import { Dot, is, KINDS, LOOK, type Kind } from "./kinds";
+import { listItems, type ListItem } from "./list-items";
 import type { MakingItem, TestItem } from "./test-item";
 import { MakingRow } from "./test-making";
 import { RunButton } from "./run-button";
 import { TestRow } from "./test-row";
 import { TestWallets } from "./test-wallets";
 
-export type Kind = Stands | "running";
-
-/** The ways a test stands, what needs a look first: its dot, its colour, and how a count of them reads. */
-export const KINDS: { kind: Kind; dot?: string; tone?: string; words: (n: number) => string }[] = [
-  { kind: "bug", dot: "bg-bad-mid", tone: "text-bad", words: (n) => `${plural(n, "bug")} found` },
-  { kind: "failed", dot: "bg-bad-mid", tone: "text-bad", words: (n) => `${n} failed` },
-  { kind: "repair", dot: "bg-warn-bar", tone: "text-warn", words: (n) => `${n} ${n === 1 ? "needs" : "need"} repair` },
-  { kind: "unverified", dot: "bg-warn-bar", tone: "text-warn", words: (n) => `${n} couldn't verify` },
-  { kind: "passed", dot: "bg-good-bar", words: (n) => `${n} passed` },
-  { kind: "never", dot: "bg-foreground/20", tone: "text-muted-foreground", words: (n) => `${n} not run yet` },
-  { kind: "running", tone: "text-live", words: (n) => `${n} running` },
-];
-
 /** From this many tests on, the list can be searched. */
 const SEARCH_FROM = 8;
-
-export const is = (item: Pick<TestItem, "stands" | "now">, kind: Kind) => (kind === "running" ? Boolean(item.now) : item.stands === kind);
-
-/** The ways a test stands that someone should look at. */
-const LOOK: Kind[] = ["bug", "failed", "repair", "unverified"];
 
 /**
  * The app's tests: how they stand as filters to press, then one card with the line that adds a test, the tests
  * being generated, and each test on a line that opens in place. Once a test names a group, the tests are listed
  * under their groups' headings, which open and close. Picking tests brings up what can be done to several at once.
  * A test with copies for other wallets is one line that shows each wallet. Once tests run with other wallets
- * (`wallets`, the ones any test runs with), the list can be narrowed to one wallet's tests, `wallet` at first.
+ * (`wallets`, the ones any test runs with), the list can be narrowed to one wallet's tests, `wallet` at first, and
+ * then run as it is.
  */
 export function TestList({ appId, appUrl, items: all, wallets, wallet: first, making = [], now, lastRun, fresh, add }: { appId: string; appUrl: string; items: TestItem[]; wallets: WalletId[]; wallet?: WalletId; making?: MakingItem[]; now: number; lastRun?: string; fresh: number; add?: ReactNode }) {
   const [filter, setFilter] = useState<Kind>();
@@ -112,7 +95,7 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
       appId={appId}
       appUrl={appUrl}
       item={item}
-      wallets={wallet || wallets.length < 2 ? 0 : wallets.length}
+      wallets={wallet ? [] : wallets}
       open={opened.has(item.family)}
       onOpen={() => setOpened(toggle(opened, item.family, !opened.has(item.family)))}
       selected={selected.has(item.family)}
@@ -140,35 +123,37 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
 
       {(items.length > 0 || wallet) && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          {kinds.length === 1 ? (
-            <p aria-label="How the tests stand" className={cx("inline-flex h-8 items-center gap-2 text-sm font-medium", kinds[0]!.tone)}>
-              <Dot kind={kinds[0]!} />
-              {kinds[0]!.kind === "passed" ? `All ${plural(items.length, "test")} passed` : kinds[0]!.words(items.length)}
-            </p>
-          ) : (
-            <div role="group" aria-label="Show the tests that stand one way" className="-m-1 flex max-w-[calc(100%+0.5rem)] items-center gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
-              <Chip on={!at} onClick={() => narrow({ filter: undefined })}>
-                All
-                <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
-              </Chip>
-              {kinds.map((k) => (
-                <Chip key={k.kind} on={at === k.kind} tone={k.tone} onClick={() => narrow({ filter: at === k.kind ? undefined : k.kind })}>
-                  <Dot kind={k} />
-                  {k.words(k.count)}
+          <div className="flex max-w-full min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+            {kinds.length === 1 ? (
+              <p aria-label="How the tests stand" className={cx("inline-flex h-8 items-center gap-2 text-sm font-medium", kinds[0]!.tone)}>
+                <Dot kind={kinds[0]!} />
+                {kinds[0]!.kind === "passed" ? `All ${plural(items.length, "test")} passed` : kinds[0]!.words(items.length)}
+              </p>
+            ) : (
+              <div role="group" aria-label="Show the tests that stand one way" className="-m-1 flex max-w-[calc(100%+0.5rem)] items-center gap-1.5 overflow-x-auto p-1 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible">
+                <Chip on={!at} onClick={() => narrow({ filter: undefined })}>
+                  All
+                  <span className="font-normal text-muted-foreground tabular-nums">{items.length}</span>
                 </Chip>
-              ))}
-            </div>
-          )}
+                {kinds.map((k) => (
+                  <Chip key={k.kind} on={at === k.kind} tone={k.tone} onClick={() => narrow({ filter: at === k.kind ? undefined : k.kind })}>
+                    <Dot kind={k} />
+                    {k.words(k.count)}
+                  </Chip>
+                ))}
+              </div>
+            )}
+            {wallet && shown.length > 0 && <RunButton target={{ appId, testIds: shown.flatMap((t) => t.ids) }} active={shown.some((t) => t.now)} label="Run these" size="sm" quiet />}
+          </div>
           {(items.length >= SEARCH_FROM || groups.length > 0 || wallets.length > 1) && (
             <div className="flex w-full items-center gap-1.5 sm:w-auto">
-              {wallets.length > 1 && <WalletFilter wallets={wallets} items={all} on={wallet} onPick={(w) => narrow({ wallet: w })} />}
-              {wallet && <RunButton target={{ appId, testIds: shown.flatMap((t) => t.ids) }} active={shown.some((t) => t.now)} label="Run these" size="sm" quiet />}
               {items.length >= SEARCH_FROM && (
                 <div className="relative min-w-0 flex-1 sm:w-60 sm:flex-none">
                   <Search aria-hidden="true" className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input type="search" aria-label="Search the tests" placeholder="Search tests" value={query} onChange={(e) => narrow({ query: e.target.value })} className="h-8 bg-card pl-8" />
                 </div>
               )}
+              {wallets.length > 1 && <WalletFilter wallets={wallets} items={all} on={wallet} onPick={(w) => narrow({ wallet: w })} />}
               {groups.length > 0 && (
                 <Button
                   type="button"
@@ -258,10 +243,6 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
   );
 }
 
-export function Dot({ kind }: { kind: { kind: Kind; dot?: string } }) {
-  return kind.kind === "running" ? <LiveDot /> : <span aria-hidden="true" className={cx("size-2 rounded-full", kind.dot)} />;
-}
-
 /** One way the tests stand, pressed to show only those. */
 function Chip({ on, tone, onClick, children }: { on: boolean; tone?: string; onClick: () => void; children: ReactNode }) {
   return (
@@ -270,7 +251,7 @@ function Chip({ on, tone, onClick, children }: { on: boolean; tone?: string; onC
       aria-pressed={on}
       onClick={onClick}
       className={cx(
-        "inline-flex h-8 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "inline-flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-full border px-3 text-[13px] font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring",
         on ? "border-foreground/25 bg-foreground/[0.06] shadow-xs" : "border-transparent hover:bg-foreground/[0.05]",
         tone,
       )}
@@ -281,42 +262,46 @@ function Chip({ on, tone, onClick, children }: { on: boolean; tone?: string; onC
 }
 
 /**
- * Narrows the list to the tests that run with one wallet. Each wallet says how many tests run with it and, with a
- * dot, the worst of how they stand, so a wallet in trouble shows without picking it.
+ * Narrows the list to the tests that run with one wallet. Each wallet in it says the worst of how its tests stand
+ * when they need a look, or else how many tests run with it.
  */
 function WalletFilter({ wallets, items, on, onPick }: { wallets: WalletId[]; items: TestItem[]; on?: WalletId; onPick: (wallet?: WalletId) => void }) {
   const mine = (w: WalletId) => items.filter((t) => t.wallet === w);
-  const worst = (tests: TestItem[]) => KINDS.find((k) => tests.some((t) => is(t, k.kind)));
-  const mark = (tests: TestItem[]) => {
-    const k = worst(tests);
-    return k && k.kind !== "passed" && k.kind !== "never" ? <Dot kind={k} /> : null;
+  const trouble = (w: WalletId) => {
+    const k = KINDS.find((k) => LOOK.includes(k.kind) && mine(w).some((t) => is(t, k.kind)));
+    return k && { ...k, count: mine(w).filter((t) => is(t, k.kind)).length };
   };
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 gap-2 bg-card font-normal">
-          {on ? <WalletIcon wallet={on} className="size-4" /> : mark(items)}
-          {on ? WALLET_NAME[on] : "All wallets"}
+        <Button type="button" variant="outline" size="sm" aria-label={`Wallet: ${on ? WALLET_NAME[on] : "all wallets"}`} className="h-8 shrink-0 gap-2 bg-card font-normal">
+          {on ? <WalletIcon wallet={on} className="size-4" /> : <Wallet aria-hidden="true" className="text-muted-foreground" />}
+          <span className="max-w-36 truncate">{on ? WALLET_NAME[on] : "All wallets"}</span>
           <ChevronDown aria-hidden="true" className="text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-60">
-        <DropdownMenuItem onSelect={() => onPick(undefined)}>
-          <Check aria-hidden="true" className={cx(on && "invisible")} />
-          All wallets
-        </DropdownMenuItem>
-        <DropdownMenuSeparator />
-        {wallets.map((w) => (
-          <DropdownMenuItem key={w} onSelect={() => onPick(w)}>
-            <Check aria-hidden="true" className={cx(on !== w && "invisible")} />
-            <WalletIcon wallet={w} className="size-4" />
-            {WALLET_NAME[w]}
-            <span className="ml-auto flex items-center gap-2 pl-3 text-xs text-muted-foreground tabular-nums">
-              {mark(mine(w))}
-              {plural(mine(w).length, "test")}
-            </span>
-          </DropdownMenuItem>
-        ))}
+      <DropdownMenuContent align="end" className="max-h-96 min-w-64">
+        <DropdownMenuRadioGroup value={on ?? ""} onValueChange={(w) => onPick(w ? (w as WalletId) : undefined)}>
+          <DropdownMenuRadioItem value="">
+            All wallets
+            <span className="ml-auto pl-3 text-xs text-muted-foreground tabular-nums">{wallets.length}</span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          {wallets.map((w) => {
+            const t = trouble(w);
+            return (
+              <DropdownMenuRadioItem key={w} value={w}>
+                <WalletIcon wallet={w} className="size-4" />
+                {WALLET_NAME[w]}
+                <span className="sr-only">, </span>
+                <span className={cx("ml-auto flex items-center gap-1.5 pl-3 text-xs tabular-nums", t ? t.tone : "text-muted-foreground")}>
+                  {t && <Dot kind={t} />}
+                  {t ? t.words(t.count) : plural(mine(w).length, "test")}
+                </span>
+              </DropdownMenuRadioItem>
+            );
+          })}
+        </DropdownMenuRadioGroup>
       </DropdownMenuContent>
     </DropdownMenu>
   );

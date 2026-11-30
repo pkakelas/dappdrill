@@ -44,6 +44,8 @@ interface Walked {
   pageErrors: string[];
   /** The first line that didn't pass is one a run with no model couldn't do: it has no code, or its recording no longer fits. */
   repairable: boolean;
+  /** What the app asked the wallet for, from opening the start page on. */
+  asked: NonNullable<TestResult["walletAsked"]>;
   video?: string;
 }
 
@@ -70,7 +72,9 @@ const usd = (n: number) => Math.round(n * 10_000) / 10_000;
 /** Opens the start page and goes through the lines. `then` runs with the browser still open, when every line passed. */
 async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session: EngineSession) => Promise<void>): Promise<Walked> {
   const session = await openSession(env, opts.artifactsDir, { storageState: opts.storageState });
-  const out: Walked = { steps: what.steps.map(skipped), cleanup: [], reviews: [], pageErrors: [], repairable: false };
+  const out: Walked = { steps: what.steps.map(skipped), cleanup: [], reviews: [], pageErrors: [], repairable: false, asked: [] };
+  // The page may ask the wallet something as it opens, before any line: that counts too.
+  const asked = session.wallet.requests().length;
   try {
     await session.page.goto(urlOnApp(what.startPath, env.target.url), { waitUntil: "domcontentloaded" });
     const block = await landingBotCheck(session);
@@ -166,6 +170,7 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
     if (!stopped) await then?.(session);
   } finally {
     out.pageErrors = session.console.filter((c) => c.level === "pageerror").map((c) => c.text.split("\n")[0]!);
+    out.asked = [...new Set(session.wallet.requests().slice(asked).flatMap((r) => (r.kind === "other" ? [] : [r.kind])))];
     out.video = (await session.close()).video;
   }
   return out;
@@ -187,6 +192,7 @@ export async function runTest(env: Env, written: Test, opts: RunOptions): Promis
     // A check that failed is a failure, whatever came after it.
     repairable: walked.repairable && decided.outcome === "unverified",
     signingReviews: walked.reviews,
+    walletAsked: walked.asked,
     rerun: false,
     video: walked.video,
     durationMs: Date.now() - t0,
