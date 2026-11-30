@@ -87,7 +87,7 @@ export function TestRow({
   const spread = several ? walletNote(item.kin) : undefined;
   return (
     <li className={cx("px-1.5 py-px", item.fresh && "animate-in duration-500 fade-in-0 slide-in-from-top-2 motion-reduce:animate-none")}>
-      <div className={cx("group/test relative flex min-h-11 items-center gap-3 rounded-lg px-2 py-2 transition-colors", open ? "items-start" : "hover:bg-foreground/[0.035]", selected && "bg-foreground/[0.035]")}>
+      <div className={cx("group/test relative flex min-h-12 items-center gap-3.5 rounded-lg px-2.5 py-2.5 transition-colors", open ? "items-start" : "hover:bg-foreground/[0.035]", selected && "bg-foreground/[0.035]")}>
         <span className="relative flex size-7 shrink-0 items-center justify-center">
           <span className={cx("flex transition-opacity", selected ? "opacity-0" : "group-has-[[role=checkbox]:focus-visible]/test:opacity-0 [@media(hover:hover)]:group-hover/test:opacity-0")}>
             <Stand item={item} />

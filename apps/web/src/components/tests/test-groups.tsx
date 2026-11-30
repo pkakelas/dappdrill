@@ -88,7 +88,7 @@ export function GroupHead({
   const [error, setError] = useState<string>();
   const title = name ?? NO_GROUP;
   return (
-    <div className="group/head relative flex min-h-11 items-center gap-2.5 px-3.5 pt-3 pb-1">
+    <div className="group/head relative flex min-h-12 items-center gap-2.5 px-4 pt-5 pb-1.5">
       <span className="flex min-w-0 items-baseline gap-2">
         <button
           type="button"

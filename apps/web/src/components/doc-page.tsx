@@ -6,7 +6,7 @@ export function DocPage({ title, lead, children }: { title: string; lead: React.
   return (
     <>
       <header className="border-b">
-        <div className="mx-auto flex h-14 w-full max-w-5xl items-center gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-3 px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-2">
             <Logo size={18} />
             <span className="font-semibold">DappDrill</span>

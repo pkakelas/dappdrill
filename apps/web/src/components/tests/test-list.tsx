@@ -185,7 +185,7 @@ export function TestList({ appId, appUrl, items: all, wallets, wallet: first, ma
         )}
         {groups.length > 0
           ? sections.map((s) => (
-              <section key={s.name ?? ""} aria-label={s.name ?? NO_GROUP} className="pb-2">
+              <section key={s.name ?? ""} aria-label={s.name ?? NO_GROUP} className="pb-3">
                 <GroupHead
                   appId={appId}
                   name={s.name}
