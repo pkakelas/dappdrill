@@ -40,7 +40,8 @@ services:
     volumes:
       - dbcerts:/certs
 
-  # Open to the internet on 5432, for the web app on Vercel (which has no fixed address): TLS, and a long password.
+  # Open to the internet on 5432, for the web app on Vercel (which has no fixed address): TLS only (pg_hba.conf),
+  # and a long password.
   db:
     <<: *logs
     image: postgres:17-alpine
@@ -61,10 +62,13 @@ services:
       - ssl_cert_file=/certs/server.crt
       - -c
       - ssl_key_file=/certs/server.key
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
     ports: ["5432:5432"]
     volumes:
       - pgdata:/var/lib/postgresql/data
       - dbcerts:/certs:ro
+      - ./pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "dappdrill"]
       interval: 5s

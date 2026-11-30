@@ -15,3 +15,4 @@ playwright-report
 coverage
 .pnpm.lock
 *.tsbuildinfo
+.env.vercel
