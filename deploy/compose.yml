@@ -1,8 +1,10 @@
 # The engine's server: the worker on a virtual display, and Postgres, which the web app on Vercel reaches over TLS.
-# The worker serves its artifacts over HTTPS to the web app. Sized for 8 GB of RAM: one suite at a time, three
-# browsers each. How to set it up: deploy/README.md. Settings come from deploy/.env (start from deploy/env.example).
+# The worker serves its artifacts to the web app through the server's own Caddy (the `edge` network), which holds
+# HTTPS for ENGINE_DOMAIN. Sized for 8 GB of RAM: one suite at a time, three browsers each. How to set it up:
+# deploy/README.md. Settings come from deploy/.env (start from deploy/env.example).
 #
 #   cd deploy && docker compose up -d --build
+name: dappdrill
 
 x-logs: &logs
   logging:
@@ -100,21 +102,13 @@ services:
       DAPPDRILL_MAKE_CONCURRENCY: ${DAPPDRILL_MAKE_CONCURRENCY:-1}
     depends_on:
       migrate: { condition: service_completed_successfully }
+    # The server's Caddy reaches the artifact links as dappdrill-worker:8080 (deploy/README.md).
+    networks:
+      default:
+      edge: { aliases: [dappdrill-worker] }
 
-  # HTTPS for ENGINE_DOMAIN, with a certificate from Let's Encrypt, in front of the worker's artifact links.
-  # The domain's A record must point at this server, and ports 80 and 443 must be open.
-  caddy:
-    <<: *logs
-    image: caddy:2-alpine
-    restart: unless-stopped
-    command: ["caddy", "reverse-proxy", "--from", "${ENGINE_DOMAIN}", "--to", "worker:8080"]
-    ports: ["80:80", "443:443"]
-    volumes:
-      - caddy:/data
-    depends_on: [worker]
-
-  # Every night: a dump of the database (the last 14 kept), and the artifacts of runs and makes older than
-  # ARTIFACTS_KEEP_DAYS deleted. Their results stay; only the videos, screenshots and traces go.
+  # Every day: a dump of the database (the last 14 kept, in BACKUPS_DIR), and the artifacts of runs and makes
+  # older than ARTIFACTS_KEEP_DAYS deleted. Their results stay; only the videos, screenshots and traces go.
   nightly:
     <<: *logs
     image: postgres:17-alpine
@@ -126,20 +120,24 @@ services:
     command:
       - |
         while true; do
-          sleep 86400
           pg_dump -h db -U dappdrill -Fc -n public -n drizzle dappdrill > /backups/dappdrill-$$(date +%F).dump && echo "backed up"
           ls -1t /backups/*.dump | tail -n +15 | xargs -r rm --
           find /data/artifacts -mindepth 2 -maxdepth 2 -type d -mtime +$$KEEP_DAYS -exec rm -rf {} + && echo "old artifacts removed"
+          sleep 86400
         done
     volumes:
-      - backups:/backups
+      - ${BACKUPS_DIR:-backups}:/backups
       - artifacts:/data
     depends_on:
       db: { condition: service_healthy }
+
+networks:
+  # The server's Caddy (/opt/edge), the one thing on ports 80 and 443: `docker network create edge` if it isn't there.
+  edge:
+    external: true
 
 volumes:
   pgdata:
   dbcerts:
   artifacts:
   backups:
-  caddy:
