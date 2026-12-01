@@ -329,7 +329,7 @@ export function usesWallet(test: { name: string; steps: unknown[] }): boolean {
   if (/\b(dis)?connect|\bwallet\b/i.test(test.name)) return true;
   return test.steps.some((step) => {
     const s = step as { do?: string; run?: { kind?: string }[]; expect?: unknown };
-    if (s.run?.some((r) => r.kind === "wallet" || r.kind === "refuse")) return true;
+    if (s.run?.some((r) => r.kind === "wallet" || r.kind === "refuse" || r.kind === "scan")) return true;
     if (s.do && /\b(dis)?connect/i.test(s.do)) return true;
     return asksSigned(s.expect);
   });

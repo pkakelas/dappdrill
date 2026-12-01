@@ -35,13 +35,19 @@ and typing the passcode. Xaman blocks screenshots, but its accessibility tree ha
   it from the start (`tests.wallet` set, `variant_of` null), which the data allows already.
 - **The phone is the official Android emulator**, not a container that shares the host's kernel (Redroid) and
   not a device cloud. It runs anywhere with hardware virtualisation (KVM on the server, Hypervisor.framework on
-  a Mac). Its snapshots give every test a clean phone in seconds, the way a new browser profile does. Redroid
-  needs the binder module, which the server's kernel lacks, and it has no snapshots. A device cloud costs per
+  a Mac). Redroid needs the binder module, which the server's kernel lacks. A device cloud costs per
   minute, is slow to drive from far away, and can't install a build that only Play has.
 - **The engine talks to phones through adb and nothing else.** A phone is an adb server address
   (`DAPPDRILL_PHONES=adb://phone-1:5037,adb://phone-2:5037`). The engine never starts an emulator. Where the
   phones come from is the deployment's business, so a laptop's emulator and a container on the server look
   the same to it.
+- **A phone's wallet is never put back to an earlier state.** Xaman counts its calls to its server
+  (`idempotencyInt` in its own encrypted database, signed into every call), and the server takes no number
+  twice. Loaded from a snapshot, Xaman reuses numbers: it shows "Unexpected error occurred", or ignores a link
+  and stays on its home, and it never recovers. So one wallet lives on per phone from `prepare` on, carried from
+  test to test, and a test starts from it as the previous test left it, closed and reopened. (Learned
+  2026-12-01: a second test from the same snapshot failed every time.) An app's sign-in carries over in the
+  page's storage; Xaman keeps nothing per app that a test needs reset.
 - **The test doesn't tap the phone.** The driver reads the phone's screen and answers it, as an extension's
   driver does. The only new action a test has is the scan.
 
@@ -51,7 +57,6 @@ and typing the passcode. Xaman blocks screenshots, but its accessibility tree ha
 | --- | --- |
 | `PhoneWalletId` (core) | A wallet on a phone: `xaman`, `metamask-mobile`. Part of `WalletId`, not of `WalletProfileId`: the DappDrill wallet is never listed as one. |
 | phone | One Android emulator, reached through its adb server. A test has a phone to itself. |
-| snapshot | A phone saved as it was: `<wallet>` after the wallet was installed and prepared, `<wallet>-<run>` after an app's setup. |
 | scan | The step that reads a QR code on the page and opens it on the phone. |
 | `family` | Which kind of chain a wallet or a chain is: `evm` or `xrpl`. A test's family is its chains'. |
 
@@ -60,7 +65,8 @@ and typing the passcode. Xaman blocks screenshots, but its accessibility tree ha
 **Image.** `deploy/phone/` builds one container image. It has the emulator, the `android-35;google_apis;x86_64`
 system image (Play services, no Play Store), and the pinned APK of every phone wallet. When the container
 starts, it boots one emulator and runs `adb -a server` beside it on the internal network only. Docker can't
-build with KVM, so the snapshots are made when the container first starts and kept in a volume (below).
+build with KVM, so the wallets are prepared when the container first starts, and the phone's disk is kept in a
+volume (below) so the wallet carries on across restarts. A phone that loses its disk is prepared again.
 
 **Builds.** A phone wallet's APK is pinned by version and sha256 in its driver, as extensions are, and fetched
 from `DAPPDRILL_WALLET_BUILDS`. Play is the only place Xaman and MetaMask Mobile are published, so a pinned
@@ -68,16 +74,17 @@ build is pulled from a phone that has it (`pnpm phone pull <wallet>`: `pm path`,
 together). It is put in the builds folder once per version. No Google account is needed after that.
 
 **Prepare.** `pnpm phone prepare <wallet>` takes a phone that has just booted. It installs the wallet,
-lets the driver take it through its first screens with `PHONE_PASSCODE` (`setUp`), and saves the snapshot
-`<wallet>`. The wallet then holds no account. The container runs it for each wallet that has no snapshot yet,
-and a new pinned version makes the snapshot again.
+unpacks an arm64-only wallet's native libraries into its library folder (below, under "Checked"), lets the
+driver take it through its first screens with `PHONE_PASSCODE` (`setUp`), and closes it. The wallet then holds
+no account, and is registered afresh with its server. The container runs it for each wallet that isn't
+installed yet, and a new pinned version prepares it again.
 
 **Where it runs.**
 - On a Mac: the AVD from the spike, with `DAPPDRILL_PHONES=adb://127.0.0.1:5037`.
-- On the server: a `phone` service in the compose file with `/dev/kvm` passed through, which `sassman` has.
-  An emulator wants about 3 GB of memory, and the server has 7 GB with three browsers running. So the server
-  is moved up a size before phone tests run there, or phones go on a second machine with KVM, reached the same
-  way.
+- On the server: a `phone` service in the compose file with `/dev/kvm` passed through. The server
+  (`bigsassman`, 16 GB, 8 cores) has KVM, nested on the provider's Broadwell CPUs, and room for one phone
+  of 4 GB beside three browsers. More phones, or phones beside more browsers, go on a second machine with KVM,
+  reached the same way.
 
 **Pool.** `src/phone/pool.ts` hands out the phones in `DAPPDRILL_PHONES`, one test each. A test that finds
 none free waits, as a test waits for its key to be paid back. The worker is one process, so the pool is in
@@ -87,11 +94,11 @@ memory. Several workers would share phones through `packages/db/src/locks.ts`, w
 
 ```
 src/phone/
-  adb.ts        Commands to one phone over its adb server: shell, input (tap, swipe, text, key), am start, install, emu avd snapshot
+  adb.ts        Commands to one phone over its adb server: shell, input (tap, swipe, text, key), am start, install
   screen.ts     What is on the phone: the accessibility tree read with uiautomator, as nodes (text, description, bounds, clickable),
                 and find / tap / waitFor by label, the way clicks.ts does for a page. What x.sh did in the spike
   pool.ts       The phones in DAPPDRILL_PHONES, one per test
-  prepare.ts    Install a pinned build, set the wallet up, save the snapshot (`pnpm phone prepare`, `pnpm phone pull`)
+  prepare.ts    Install a pinned build and set the wallet up (`pnpm phone prepare`, `pnpm phone pull`)
 src/wallet/phone/
   driver.ts     PhoneDriver: what one phone wallet says about itself (below)
   wallet.ts     PhoneWallet: a SessionWallet whose screens are on a phone
@@ -106,9 +113,9 @@ src/wallet/metamask-mobile/  driver.ts, ui.ts
 interface PhoneDriver {
   id: PhoneWalletId;
   family: "evm" | "xrpl";
-  build: { version: string; package: string; files: { name: string; sha256: string }[] };
-  /** The wallet's screens on a phone that was just loaded from a snapshot. */
-  open(phone: Phone, log: (m: string) => void): Promise<PhoneScreens>;
+  build: { version: string; package: string; files: { name: string; sha256: string }[]; arm64Only?: boolean };
+  /** The wallet's screens on a phone. Nothing is done on them yet. */
+  open(phone: Phone, log: (m: string) => void): PhoneScreens;
 }
 
 interface PhoneScreens {
@@ -122,24 +129,37 @@ interface PhoneScreens {
   useNetwork?(network: { id: number; name: string; rpcUrl?: string; symbol: string }): Promise<void>;
   /** Opens what a scan read (a wc: URI, a xumm.app/sign link) in the wallet. */
   open(uri: string): Promise<void>;
-  /** Waits for the wallet to ask the user something, and says what it asks, read off its screen. */
-  asked(timeoutMs: number): Promise<PhoneAsk | undefined>;
+  /** Waits for the wallet to ask the user something, unlocking it first when it locked itself, and says what it asks. */
+  asked(timeoutMs: number, stop: () => boolean): Promise<PhoneAsk | undefined>;
 }
 
 interface PhoneAsk {
-  request: WalletRequest;            // kind, and for a signature what the screen says: type, to, amount, data when it shows it
+  kind: "connect" | "sign";          // Xaman's Sign In is a connection
+  method: string;                    // "SignIn", "Payment", "eth_sendTransaction"
+  params: Record<string, string>;    // the fields the screen shows, by their labels
+  screen: string;                    // the screen in a line, for the phone's log
   yes(): Promise<{ pressed: true } | { pressed: false; why?: string }>;   // slide or press, then the passcode
   no(): Promise<void>;
 }
 ```
 
+The driver says what is on the screen and PhoneWallet makes the `WalletRequest` of it, so the policy, the
+queue and the request's outcome are in one place for every phone wallet.
+
 The whole Xaman spike fits in its driver. `setUp` goes through the first screens with the passcode, declines
 push notifications and accepts the terms. `open` is `am start -d <link> -p com.xrpllabs.xumm`. `yes` slides to
-accept and types the passcode. `unlock` types the passcode when Xaman was in the background.
+accept and types the passcode. `unlock` types the passcode when Xaman was in the background. `useAccount`
+imports the account by its family seed and names it (an import with no label stays on the label screen).
 
-`asked` takes a request from either of two places: a sign screen that is already open, or the newest entry
-under Events, Requests. An app that keeps Xaman's user token sends every request after the sign-in there, as
-Axelar does. So a test scans only to sign in, and a transaction line needs no scan.
+The phone has no on-screen keyboard: `ready` turns it off (`show_ime_with_hard_keyboard 0`, so the AVD needs
+`hw.keyboard=yes`). It covers the buttons at the bottom while uiautomator still lists them, and BACK, which
+would close it, leaves Xaman's import instead. `input text` types without it.
+
+`asked` takes a request from a sign screen that is open. Xaman locks itself after a while in the background
+and puts its keypad over the sign screen, so `asked` types the passcode first. When the keypad came before the
+request had loaded, the request is gone once it is unlocked, so `asked` opens the link again after the passcode. Step 3 adds the second place: the
+newest entry under Events, Requests. An app that keeps Xaman's user token sends every request after the
+sign-in there, as Axelar does. So a test scans only to sign in, and a transaction line needs no scan.
 
 **PhoneWallet.** It is a `SessionWallet`, so `browser/session.ts`, the runner, the checks and the makers take
 it as they take every wallet. It has no extension, and `owns()` is false for every page. The policy follows
@@ -148,12 +168,13 @@ waits in the queue for `approve` or `reject`, and there is the same 60 s for an 
 own, because its requests come from the phone's screen and an extension's come from the tap. If the policy and
 the queue end up copied, they move to one small module both use.
 
-- `attach`: takes a phone from the pool, loads `<wallet>-<run>` when the session carries on from an app's
-  setup and `<wallet>` otherwise, then `unlock` and `useAccount`. After that it watches the phone with `asked`
-  for as long as the session is open.
-- `keep(storageState)`: saves the snapshot `<wallet>-<run>`, so a test that starts from the setup's saved
-  storage finds the phone connected too. The run deletes it at the end.
-- `closeAll` and `dispose`: write the phone's log and give the phone back.
+- `attach`: takes a phone from the pool, then `unlock` (which opens the wallet) and `useAccount`, which imports
+  the account the first time and selects it after that. A scan opens the link and waits 30 s for the
+  wallet to ask; a sign-in is answered before the scan step ends, and a signature waits for the wallet step.
+  Watching the phone between scans comes with pushed requests, in step 3.
+- `keep(storageState)`: nothing. The setup's sign-in is in the saved storage, and the wallet carries on.
+- `closeAll` declines what is still open; `dispose` closes the wallet, writes the phone's log and gives the
+  phone back.
 
 **The scan step.** Core gets one more step kind, `{ kind: "scan", target?: Locator }`. It takes a screenshot of
 the target (or the page), reads the QR code in it, and calls `wallet.scan(uri)`, which a phone wallet opens on
@@ -234,12 +255,11 @@ that signs.
 
 Each step ends with something that runs on its own.
 
-0. **Checks first.** Done 2026-12-01; see "Checked" below. One question is still open: whether Xaman *runs*
-   well under ARM translation, which needs an x86 machine with KVM.
-1. **A phone in the engine, and Xaman's sign-in.** First, Xaman on an x86_64 emulator, to settle the open check. `src/phone`, `PhoneWallet`, the Xaman driver, the scan
+0. **Checks first.** Done 2026-12-01, Xaman on the x86 server included; see "Checked" below.
+1. **A phone in the engine, and Xaman's sign-in.** `src/phone`, `PhoneWallet`, the Xaman driver, the scan
    step, `pnpm phone pull|prepare`. Done when a suite file run with `pnpm suite --wallet xaman` passes twice
    in a row with nobody at the phone. It holds three tests by hand: connecting shows the account, refusing in
-   Xaman says it couldn't connect, and the code expires after 5 minutes.
+   Xaman offers the wallets again, and the code expires after 5 minutes. Done 2026-12-01: 3/3 twice, 8 min a run.
 2. **In the product.** Core ids, `makes.wallet`, makes and the look with a phone wallet, the pool in the
    worker, the phone service on the server, the tabs and chips, the phone's log. Done when ticking Xaman on the
    Axelar app makes its own tests, and they pass on the server.
@@ -257,11 +277,18 @@ On 2026-12-01, on the Mac's arm64 emulator (6 GB, 4 cores) with Xaman 5.4.0:
   the load starts. Xaman comes back in front and unlocked, with nothing to type. It was loaded three times
   over another app. A snapshot is 4.7 GB on disk with 6 GB of memory, so the snapshot a run saves after an
   app's setup is deleted when the run ends. A phone with less memory makes a smaller snapshot; 4 GB on the
-  Play Store image hung, so try the lighter `google_apis` image.
+  Play Store image hung, so try the lighter `google_apis` image. Not used in the end: Xaman loaded from a
+  snapshot reuses its call counter, and its server refuses it (above, under the decisions).
 - **Import.** Add account, Import an existing account, Full access, Family Seed / Private Key, then one field
   that takes "your account secret (Family Seed) or 66 HEX char. private key" (it can also scan one). Getting
   there is five taps, under 10 s. What comes after the secret is typed, and how long it takes, is measured by
-  `.drill/xaman/import.sh` with a throwaway key; nobody has run it yet.
+  `.drill/xaman/import.sh` with a throwaway key. Run by the driver: about 40 s from the welcome screen to the
+  account on home, through the address, activation, security level, a label it needs typed, and a last
+  "Hooray, let's go!".
+- **A sign-in, from the scan.** Xaman shows the request 2–3 s after the link opens, with its keypad over it
+  when it locked itself; unlocked, it is answered in 4 s, and the slide to sign takes 9 s more. Axelar shows
+  the account at once. Declined in Xaman, Axelar goes back to its wallet list and says nothing. Left
+  unscanned, after 5 minutes Axelar says Xaman couldn't connect and offers to try again.
 - **Axelar after the sign-in.** Read from its public code. A transaction is a new Xaman payload made with the
   user token from the sign-in, which the page keeps in local storage. The page shows a new QR code, and when
   the payload was pushed it adds "Scan the QR, or approve it in your Xaman app's Events tab". The Events tab
@@ -269,9 +296,19 @@ On 2026-12-01, on the Mac's arm64 emulator (6 GB, 4 cores) with Xaman 5.4.0:
   "rejected or expired". Bifrost, Girin and Joey are WalletConnect wallets with an `xrpl` namespace, so a
   scan reaches them too.
 - **x86_64 phones.** The `google_apis` x86_64 images for Android 34 and 35 list `arm64-v8a` beside `x86_64`,
-  through `libndk_translation` (read from their `build.prop` in Google's repository). Xaman is one 92 MB
-  `base.apk` that is arm64-only. So it installs on the server's kind of phone. Whether it runs well there is
-  the one question left, and it needs an x86 machine with KVM.
+  through `libndk_translation`. Xaman is one 92 MB `base.apk` that is arm64-only.
+- **Xaman on the x86 server.** Tried on `bigsassman` on 2026-12-01: `android-35;google_apis;x86_64`, 4 GB,
+  4 cores, no window, emulator 37.3. A cold boot takes 55 s. The APK pulled from the Mac's phone (sha256
+  `c19a3d2e…`) installs as `arm64-v8a`, but at first Xaman dies on start: it keeps its native code uncompressed
+  in the APK (`extractNativeLibs=false`), and React Native's loader looks in the APK only under the phone's
+  first CPU type, `lib/x86_64`, so `libhermes.so` isn't found. Unpacking `lib/arm64-v8a/*` into the app's
+  library folder (`<legacyNativeLibraryDir>/arm64`, as root, owned by system, `restorecon`) fixes it, and
+  the APK stays Google's signed one. `adb root` works on `google_apis` images, not on Play Store ones.
+  Prepare does this once, before the snapshot. Then Xaman starts in 1.5–1.9 s (`am start -W`) and shows its
+  first screen. Saving a snapshot takes 8.5 s, and loading one takes 4.2 s, with Xaman still running. The
+  snapshot is 3.8 GB on disk. The SDK, the image and the AVD take 10 GB in `/opt/android`. The import itself,
+  and a signature on this phone, wait for the passcode, which is typed by the driver or by the user, not
+  in a session.
 
 ## Limits
 

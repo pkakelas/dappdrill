@@ -105,6 +105,8 @@ export async function createSession(target: DrillTarget, chains: ChainController
     storageState: opts.storageState,
     connected: before?.connected,
     log,
+    artifactsDir: opts.artifactsDir,
+    sessionId: id,
   });
   const launched: LaunchedContext = await launchContext(opts.headless ?? true, contextOptions, wallet.extension).catch(async (err) => {
     await wallet.dispose();

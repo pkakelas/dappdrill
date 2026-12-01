@@ -12,6 +12,7 @@ import { waitQuiet } from "../replay/quiet.js";
 import type { AgentTool, AgentToolResult, DrillSession, Inbox } from "../types.js";
 import { elementByRef, formatSnapshot, locatorFor, takeSnapshot } from "./snapshot.js";
 import { decodeWalletRequest, matchTypedAmount } from "./wallet-decode.js";
+import { evmAddress } from "../wallet/session-wallet.js";
 
 const SETTLE_MS = 600;
 /** How long a busy button gets to finish before the model looks at the page. */
@@ -394,7 +395,7 @@ export async function settle(session: DrillSession): Promise<void> {
 /** What the test wallet holds on the chain it is on, for a model that would otherwise take a page showing 0 at its word. */
 export async function walletLine(session: DrillSession): Promise<string> {
   try {
-    const address = session.wallet.address();
+    const address = evmAddress(session.wallet.address());
     const chainId = session.wallet.chainId();
     const wei = await session.chains.client(chainId).getBalance({ address });
     return `The test wallet ${address} holds ${formatEther(wei)} of the native coin on ${chainName(chainId)}.`;

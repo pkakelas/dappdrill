@@ -12,6 +12,12 @@ import { fillField } from "./fill.js";
 import { describeLocator, resolveLocator } from "./locators.js";
 import { checkExpectation, decodeBuiltin, describeAsked } from "./expectation.js";
 import { waitQuiet } from "./quiet.js";
+import { readQr } from "../wallet/phone/qr.js";
+
+/** Why a scan step can't be done: the wallet isn't on a phone. Nothing in the recording to repair. */
+export const NEEDS_PHONE = "Scanning a code needs a wallet on a phone";
+/** What a QR code may open on the phone: a link, or a wallet's own scheme. Anything else on the page is not the wallet's. */
+const SCANNABLE = /^(https?|xumm|xaman|wc|metamask):/i;
 
 /** How long to look for an optional step's element before deciding it didn't show. */
 const OPTIONAL_TIMEOUT_MS = 4_000;
@@ -272,6 +278,26 @@ async function runStep(ctx: StepContext, env: RunEnv): Promise<string | undefine
     }
     case "wallet":
       return walletStep(ctx, env);
+    case "scan":
+      return scanStep(ctx, timeout);
+  }
+}
+
+/** Reads the QR code in the target, or anywhere on the page, and has the phone open it. */
+async function scanStep({ step, session }: StepContext, timeout: number): Promise<undefined> {
+  if (step.kind !== "scan") throw new Error("not a scan step");
+  if (!session.wallet.scan) throw new Error(`${NEEDS_PHONE}: the test runs with ${session.wallet.id}.`);
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const shot = step.target ? await (await resolveLocator(session.page, step.target, timeout)).screenshot({ timeout }) : await session.page.screenshot();
+    const said = readQr(shot);
+    if (said) {
+      if (!SCANNABLE.test(said)) throw new Error(`The code on the page says something no wallet opens: ${said.slice(0, 80)}`);
+      await session.wallet.scan(said);
+      return;
+    }
+    if (Date.now() > deadline) throw new Error(step.target ? `No code could be read in ${describeLocator(step.target)}` : "No code could be read on the page");
+    await session.page.waitForTimeout(500);
   }
 }
 

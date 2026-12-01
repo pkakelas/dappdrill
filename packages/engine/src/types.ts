@@ -15,7 +15,7 @@ import type {
   RpcLogEntry,
   SigningReview,
   WalletExpectation,
-  WalletProfileId,
+  WalletId,
   WalletRequest,
 } from "@dappdrill/core";
 
@@ -75,10 +75,12 @@ export interface PendingSign {
 }
 
 export interface WalletController {
-  readonly profile: WalletProfileId;
-  readonly accounts: { A: Hex; B: Hex };
+  /** What the wallet is listed as in the app. */
+  readonly profile: WalletId;
+  /** An EVM wallet's are 0x addresses (Hex); an XRP Ledger wallet's are r-addresses. */
+  readonly accounts: { A: string; B: string };
   /** Currently selected account. */
-  address(): Hex;
+  address(): string;
   chainId(): number;
   policy(): WalletPolicy;
   /** Every request seen in this session, in order. */

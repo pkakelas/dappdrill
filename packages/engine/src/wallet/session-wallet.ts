@@ -3,8 +3,8 @@
  * (extension/). The session treats every wallet through this one interface; wallets.ts makes them.
  */
 import type { BrowserContext, Page } from "playwright";
-import { SIGN_METHODS, type WalletId, type WalletProfileId, type WalletRequest } from "@dappdrill/core";
-import type { PendingSign, WalletController, WalletPolicy } from "../types.js";
+import { SIGN_METHODS, type WalletId, type WalletRequest } from "@dappdrill/core";
+import type { Hex, PendingSign, WalletController, WalletPolicy } from "../types.js";
 import type { WithExtension } from "../browser/launch.js";
 
 /** What the session tells the wallet about the page when a request arrives. */
@@ -20,7 +20,7 @@ export interface RequestContext {
 export interface PendingSignRequest extends PendingSign {
   clickSeq: number;
   /** Which wallet the dApp used (matters in two-wallets mode). */
-  wallet: WalletProfileId;
+  wallet: WalletId;
 }
 
 /** The session's side of the page, handed to the wallet when it attaches. */
@@ -56,6 +56,14 @@ export interface SessionWallet extends WalletController {
   keep(storageState: string): Promise<void>;
   /** After the browser has closed. */
   dispose(): Promise<void>;
+  /** A wallet on a phone: opens what a QR code on the page says, as its user scanning it would. */
+  scan?(uri: string): Promise<void>;
+}
+
+/** An address handed to viem: an EVM wallet's. An XRP Ledger wallet has none to give. */
+export function evmAddress(address: string): Hex {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(address)) throw new Error(`${address} is not an address on an EVM chain.`);
+  return address as Hex;
 }
 
 export const DEFAULT_POLICY: WalletPolicy = { autoConnect: true, autoSwitch: true, unknownChainOnce: false, autoSign: false };

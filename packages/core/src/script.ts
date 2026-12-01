@@ -101,6 +101,11 @@ export const Step = z.discriminatedUnion("kind", [
   }),
   /** Read the latest email in the test inbox and type the code it contains. */
   z.object({ ...base, kind: z.literal("email-code"), target: Locator }),
+  /**
+   * The user holds their phone up to a QR code on the page (in `target`, or anywhere on it), and the wallet on the
+   * phone opens what it says. Only a wallet on a phone can: with any other the line can't be verified.
+   */
+  z.object({ ...base, kind: z.literal("scan"), target: Locator.optional() }),
 ]);
 export type Step = z.infer<typeof Step>;
 
@@ -118,9 +123,19 @@ export type ReplayScript = z.infer<typeof ReplayScript>;
 export const WalletProfileId = z.enum(["metamask", "rabby", "coinbase", "trust"]);
 export type WalletProfileId = z.infer<typeof WalletProfileId>;
 
-/** The wallet a test runs with: our own, or a brand's real extension. docs/plans/wallets.md. */
-export const WalletId = z.enum(["builtin", ...WalletProfileId.options]);
+/** A wallet on a phone, reached through an Android emulator. Never what the DappDrill wallet is listed as. docs/plans/phone-wallets.md. */
+export const PhoneWalletId = z.enum(["xaman", "metamask-mobile"]);
+export type PhoneWalletId = z.infer<typeof PhoneWalletId>;
+
+/** The wallet a test runs with: our own, a brand's real extension, or a wallet on a phone. docs/plans/wallets.md. */
+export const WalletId = z.enum(["builtin", ...WalletProfileId.options, ...PhoneWalletId.options]);
 export type WalletId = z.infer<typeof WalletId>;
+
+export const isPhone = (wallet: WalletId): wallet is PhoneWalletId => (PhoneWalletId.options as string[]).includes(wallet);
+
+/** The kind of chain a wallet speaks. */
+export type Family = "evm" | "xrpl";
+export const familyOf = (wallet: WalletId): Family => (wallet === "xaman" ? "xrpl" : "evm");
 
 /** What tests are made with, and what a test runs with when it names no wallet. */
 export const DEFAULT_WALLET: WalletId = "builtin";
@@ -131,6 +146,8 @@ export const WALLET_NAME: Record<WalletId, string> = {
   rabby: "Rabby",
   coinbase: "Coinbase Wallet",
   trust: "Trust Wallet",
+  xaman: "Xaman",
+  "metamask-mobile": "MetaMask Mobile",
 };
 
 /**
@@ -165,5 +182,6 @@ export function describeStep(step: Step): string {
     case "expect":
       return step.assert.type === "url" ? `URL contains "${step.assert.contains}"` : step.assert.type === "visible" ? `See "${step.assert.text}"` : `Don't see "${step.assert.text}"`;
     case "email-code": return `Enter the code from the test inbox into "${t(step.target)}"`;
+    case "scan": return step.target ? `Scan the code in "${t(step.target)}" with the phone` : "Scan the code on the page with the phone";
   }
 }
