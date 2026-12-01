@@ -8,3 +8,4 @@ export * from "./format.js";
 export * from "./setup.js";
 export * from "./suite.js";
 export * from "./make.js";
+export * from "./tests-file.js";

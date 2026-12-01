@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./fake": "./src/fake/index.ts"
+    "./fake": "./src/fake/index.ts",
+    "./playwright": "./src/playwright/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

@@ -13,6 +13,7 @@ import { openInbox } from "../inbox/index.js";
 import { detectChains, startChains } from "../runtime.js";
 import { createSigningReviewer } from "../signing/index.js";
 import { prepareTransaction, sendPrepared } from "../wallet/signer.js";
+import { onThisMachine } from "./machine-lock.js";
 import type { ChainController, Hex, Inbox, Llm, SigningReviewer } from "../types.js";
 
 export interface Env {
@@ -159,13 +160,15 @@ const paying = new Map<string, Promise<void>>();
 /**
  * Sends a new account what the target lists under `fund`, from the funded key: the chain's coin, or an
  * ERC-20 by `transfer`. Only account A is paid. One account at a time for each key, so two starts never
- * take the same nonce, and each payment is waited for until it is mined. With no key or nothing listed
+ * take the same nonce, in this process or another on the machine, and each payment is waited for until it is mined. With no key or nothing listed
  * the account stays empty. Throws with a sentence for the owner when a payment couldn't be made.
  */
 export function fundAccount(chains: ChainController, target: { fundedKey?: string; fund: Fund[] }, to: Hex): Promise<void> {
   if (!target.fundedKey || !target.fund.length) return Promise.resolve();
   const payer = privateKeyToAccount(target.fundedKey as Hex);
-  const turn = (paying.get(payer.address) ?? Promise.resolve()).catch(() => {}).then(() => pay(chains, payer, target.fund, to));
+  // Other processes may pay from the same key: tests exported to Playwright run in several workers.
+  const paid = () => onThisMachine(`pay-${payer.address.toLowerCase()}`, (target.fund.length + 1) * FUNDED_WITHIN_MS, () => pay(chains, payer, target.fund, to));
+  const turn = (paying.get(payer.address) ?? Promise.resolve()).catch(() => {}).then(paid);
   paying.set(payer.address, turn);
   return turn;
 }

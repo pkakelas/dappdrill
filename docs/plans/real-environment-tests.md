@@ -24,7 +24,7 @@ Decided while building, and where these differ from the proposal below, these wi
    `corepack pnpm repair`.
 5. **No migration.** The key column is still `live_key_enc`; in a target it is `fundedKey`. An app saved
    before this with a key and no `account` is kept, with no key it is new.
-6. **Export to `.spec.ts` is not built.**
+6. **Export is `dappdrill export`** (2026-11-30): a Playwright project, see 4.
 
 Measured on Harbor Vault (local Anvil, a new account for every test, paid 1 ETH from Anvil's first key; the
 seven tests and 50 lines of `fixtures/harbor-vault/tests.json`):
@@ -141,8 +141,18 @@ Making tests still needs the models (`make/` and `agent/`, about 3,500 lines). T
 
 Each line is already one Playwright call that our code makes: a `Locator` is `getByRole`, `getByLabel` or
 `getByTestId`, and a check is an `expect`. So `dappdrill export` can write one `.spec.ts` per test, each line
-a `test.step` named by its sentence, with the wallet as a fixture. It is one-way and built when a client asks.
+a `test.step` named by its sentence, with the wallet as a fixture. It is one-way.
 The rule that keeps it possible: no line kind that can't be written as Playwright.
+
+Built so (2026-11-30): a spec is `drill({ steps: [act("Deposit 100", click({...}), approve({...})), check(...)] })`,
+the line as data written with builders, so it runs exactly as in a DappDrill run and comes back the same (a test
+checks this on every fixture suite). The `drill` fixture is our runner (`openSuite` once per Playwright worker,
+`runTest` with a `wrap` that makes each line a step), bundled with esbuild into the export's `dappdrill.mjs`
+with the model backends left out; Playwright, viem and zod are installed from npm at the versions we run.
+Passed is passed, Failed throws, Couldn't verify is a skip with the reason. Four workers on new accounts, one on
+a kept account. Payments from the funded key go one at a time across processes on a machine (a lock file);
+two machines paying from one key at once can still take the same nonce. Harbor Vault: 7 of 7 pass in 1 min
+four at a time, and 7 of 7 fail with the bugs on.
 
 Storing model-written `.spec.ts` files as the tests themselves is not suggested, for four reasons:
 
@@ -178,7 +188,7 @@ Worth another look if clients want to own and edit the files themselves.
 3. **Checks as code.** The `figures` kind and rows by text. Convert pod's 20 and Axelar's 4 model checks once,
    run both forms side by side, keep the code form where they agree. Then the draft writes code first.
 4. **No model in a run.** Replay only, repair as its own job, `dappdrill repair`.
-5. **Export**, when a client asks.
+5. **Export.** Done: `dappdrill export`.
 
 Stage 1 comes before 2 so pod is never without working tests. Stages 3 and 4 don't depend on 1 and 2.
 

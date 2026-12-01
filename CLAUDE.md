@@ -43,11 +43,14 @@ packages/engine   The backend that drills a dApp. No DB. Public API in src/api.t
                     is at fault and not the test or our own setup. What looked wrong on the way gets a test of its own,
                     kept only when it fails. repair-suite.ts writes kept tests as code again
   src/replay/       Replaying recorded browser actions, used by run/
+  src/playwright/   What an exported spec imports: the `drill` fixture (a suite opened per worker, a test's lines as
+                    `test.step`s, Couldn't verify as a skip) and the builders a line is written with (lines.ts)
   src/agent/        Claude: LLM backends, page snapshots, the browser tools a model acts with
   src/inbox/        A throwaway inbox for apps that sign in by email code
   src/fake/         Canned engine for UI work (DAPPDRILL_FAKE_ENGINE=1)
   src/signing/      Signing review: decode, simulate (an eth_call on the chain), approvals, source/proxy/age, known-bad, UI match
-packages/cli      `dappdrill make` / `dappdrill run` / `dappdrill repair` over a committed tests file (JSON + Markdown + JUnit output)
+packages/cli      `dappdrill make` / `dappdrill run` / `dappdrill repair` over a committed tests file (JSON + Markdown + JUnit output);
+                  `dappdrill export` writes it as a Playwright project (src/export/: a spec per test, the runner bundled by esbuild)
 apps/worker       pg-boss jobs: makes, test runs, repairs, scheduled runs. Engine events → DB
 apps/web          Next.js app: auth (Better Auth, email/password + Google), organizations, all product pages
 apps/site         The marketing site: one static page (Next.js export) with its own styles, nothing shared with apps/web
@@ -150,7 +153,7 @@ corepack pnpm db:migrate                 # apply drizzle migrations (DATABASE_UR
 corepack pnpm dev                        # web (3000) + worker
 corepack pnpm site                       # marketing site (3100)
 corepack pnpm fixture                    # Harbor Vault test dApp: anvil :8545 + site :5173; prints the --key and --fund flags to test it with
-corepack pnpm cli make http://localhost:5173   # the CLI as users get it: make | run | repair
+corepack pnpm cli make http://localhost:5173   # the CLI as users get it: make | run | repair | export
 corepack pnpm collect <run id> --key <hex> --chain id[=rpc]   # send back to the funding key what the accounts of a run that was cut short still hold; --fund chainId:token:amount names an ERC-20 to look for
 corepack pnpm wallets                    # fetch every pinned wallet extension into the cache (~/.cache/dappdrill, or DAPPDRILL_CACHE)
 corepack pnpm --filter @dappdrill/worker here <app id>   # an app's tests run in this process the worker's way (run, repair, run again), nothing sent to the queue; --wallet id, --only text, --test id

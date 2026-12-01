@@ -32,6 +32,11 @@ export interface RunOptions {
   signal?: AbortSignal;
   /** As each line finishes. */
   onLine?: (index: number, result: LineResult) => void;
+  /**
+   * Around each line of a test and its cleanup, named by its sentence: `go` does the line, and is called once. A line
+   * that wasn't reached goes through it too, as skipped. A Playwright export makes each line a step with it.
+   */
+  wrap?: (sentence: string, go: () => Promise<LineResult>) => Promise<void>;
 }
 
 interface Walked {
@@ -133,13 +138,22 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
       const result = LineResult.parse({ ...went, page, durationMs: Date.now() - t0, costUsd: usd(env.costUsd() - cost0), screenshot: await session.screenshot(shot) });
       return { result, repair: repair === true };
     };
+    /** A line, through `wrap` when the caller gave one. */
+    const doLine = async (of: Running, i: number, shot: string): Promise<{ result: LineResult; repair: boolean }> => {
+      if (!opts.wrap) return go(of, i, shot);
+      let went: { result: LineResult; repair: boolean } | undefined;
+      const said = sentence(of.steps[i]!);
+      await opts.wrap(of === run ? said : `Cleanup: ${said}`, async () => (went = await go(of, i, shot)).result);
+      if (!went) throw new Error(`The line “${said}” was never done.`);
+      return went;
+    };
     let stopped = false;
     let threw: unknown;
     try {
       for (const [i, line] of what.steps.entries()) {
         // Once a line hasn't passed nothing more is done; the checks before the next action still say what they find.
         if (stopped && line.type === "action") break;
-        const { result, repair } = await go(run, i, `${what.id}-${i + 1}`);
+        const { result, repair } = await doLine(run, i, `${what.id}-${i + 1}`);
         out.steps[i] = result;
         opts.onLine?.(i, result);
         if (result.status === "pass") continue;
@@ -149,6 +163,8 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
         // sake. A line with no code stops the run the same way: what comes after it was written to follow it.
         if (repair || (line.type === "action" && result.status === "unsure")) break;
       }
+      // The lines not reached are told too, so whoever reads the steps sees the whole test.
+      if (opts.wrap) for (const [i, result] of out.steps.entries()) if (result.status === "skipped") await opts.wrap(sentence(what.steps[i]!), async () => result);
     } catch (e) {
       threw = e;
     }
@@ -159,7 +175,7 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
       const tidying: Running = { ...run, goal: "Take back what the test left behind before it stopped.", steps: what.cleanup, recordNothing: false, signal: undefined };
       try {
         for (const i of what.cleanup.keys()) {
-          out.cleanup.push((await go(tidying, i, `${what.id}-cleanup-${i + 1}`)).result);
+          out.cleanup.push((await doLine(tidying, i, `${what.id}-cleanup-${i + 1}`)).result);
           if (out.cleanup[i]!.status !== "pass") break;
         }
       } catch (e) {
