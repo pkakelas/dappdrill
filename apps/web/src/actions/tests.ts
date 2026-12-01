@@ -1,15 +1,14 @@
 "use server";
 
 import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletId, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
-import { accountOf, addCopies, addTest, appTests, db, makes, nameTests, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type RunStatus, type Trigger } from "@dappdrill/db";
+import { accountOf, addCopies, addTest, db, makes, nameTests, rowWallet, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type RunStatus } from "@dappdrill/db";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { enqueue } from "@/lib/jobs";
 import { NO_PAYER, readFund, type FundRow } from "@/lib/funds";
-import { startUnwritten, unwritten } from "@/lib/lines";
-import { startMake } from "@/lib/make";
+import { Group, MAKE_BUSY, readGoal, startMake } from "@/lib/make";
+import { allTestIds, deployOf, startRepair, startRun, stopRuns } from "@/lib/runs";
 import { looksLikeKey } from "@/lib/secrets";
 import { requireApp } from "@/lib/session";
 
@@ -19,23 +18,6 @@ async function ownTest(testId: string) {
   await requireApp(t.appId);
   return t;
 }
-
-/** Queues a run of the tests and returns its batch, when there was anything to queue. `url` runs them against another deploy of the app instead of its own URL. */
-async function run(appId: string, testIds: string[], trigger: Trigger = "manual", url?: string): Promise<string | undefined> {
-  // A test already queued or running isn't queued twice.
-  const busy = testIds.length
-    ? await db()
-        .select({ id: testRuns.testId })
-        .from(testRuns)
-        .where(and(inArray(testRuns.testId, testIds), inArray(testRuns.status, ["queued", "running"])))
-    : [];
-  const ids = testIds.filter((id) => !busy.some((b) => b.id === id));
-  const batchId = await queueRuns(db(), appId, ids, trigger, url);
-  if (batchId) await enqueue("tests.run", { batchId });
-  return batchId;
-}
-
-const allIds = async (appId: string) => (await db().select({ id: tests.id }).from(tests).where(eq(tests.appId, appId))).map((t) => t.id);
 
 const refresh = (appId: string) => revalidatePath(`/apps/${appId}`, "layout");
 
@@ -50,7 +32,7 @@ export async function runTestsAction(appId: string, testIds: string[]): Promise<
     .select({ id: tests.id })
     .from(tests)
     .where(and(eq(tests.appId, appId), inArray(tests.id, testIds)));
-  await run(
+  await startRun(
     appId,
     own.map((t) => t.id),
   );
@@ -59,15 +41,9 @@ export async function runTestsAction(appId: string, testIds: string[]): Promise<
 
 export async function runAllAction(appId: string): Promise<void> {
   await requireApp(appId);
-  await run(appId, await allIds(appId));
+  await startRun(appId, await allTestIds(appId));
   refresh(appId);
 }
-
-const DeployUrl = z
-  .string()
-  .trim()
-  .max(2000)
-  .pipe(z.url({ protocol: /^https?$/, error: "Give the deploy's address, starting with http:// or https://." }));
 
 /**
  * Runs every test, or the ones named, against another deploy of the app (a preview, staging) with the app's own
@@ -76,11 +52,11 @@ const DeployUrl = z
  */
 export async function runAgainstUrlAction(appId: string, url: string, testIds?: string[]): Promise<{ error?: string }> {
   const { app } = await requireApp(appId);
-  const parsed = DeployUrl.safeParse(url);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
-  const elsewhere = new URL(parsed.data).href === new URL(app.url).href ? undefined : parsed.data;
-  const all = await allIds(appId);
-  const batchId = await run(appId, testIds ? all.filter((id) => testIds.includes(id)) : all, "manual", elsewhere);
+  const deploy = deployOf(app, url);
+  if ("error" in deploy) return deploy;
+  const elsewhere = deploy.url;
+  const all = await allTestIds(appId);
+  const batchId = await startRun(appId, testIds ? all.filter((id) => testIds.includes(id)) : all, "manual", elsewhere);
   refresh(appId);
   if (batchId && elsewhere) redirect(`/apps/${appId}/runs/${batchId}`);
   return {};
@@ -98,7 +74,7 @@ export async function rerunAction(appId: string, batchId: string): Promise<{ err
     .where(and(eq(testRuns.appId, appId), eq(testRuns.batchId, batchId)));
   const again = rows.filter((r) => RERUN.includes(r.status) && !r.repairable);
   if (again.length === 0) return { error: "Nothing in this run is left to run again." };
-  const started = await run(
+  const started = await startRun(
     appId,
     again.map((r) => r.testId),
     "manual",
@@ -112,21 +88,11 @@ export async function rerunAction(appId: string, batchId: string): Promise<{ err
 /** Stops the app's runs, or those of the given tests. A batch shares one browser setup, so the worker stops the whole batch a running test is in. */
 export async function stopRunsAction(appId: string, testIds?: string[]): Promise<void> {
   await requireApp(appId);
-  const scope = and(eq(testRuns.appId, appId), testIds ? inArray(testRuns.testId, testIds) : undefined);
-  await db()
-    .update(testRuns)
-    .set({ status: "stopped", finishedAt: new Date() })
-    .where(and(scope, eq(testRuns.status, "queued")));
-  await db()
-    .update(testRuns)
-    .set({ stopRequested: true })
-    .where(and(scope, eq(testRuns.status, "running")));
+  await stopRuns(appId, { testIds });
   refresh(appId);
 }
 
 // ---------------------------------------------------------------- making
-
-const BUSY = "Tests are being made for this app already. Add this one when that's done.";
 
 /** Looks over the app and makes a test for each goal it finds. */
 export async function makeTestsAction(appId: string): Promise<void> {
@@ -134,11 +100,6 @@ export async function makeTestsAction(appId: string): Promise<void> {
   await startMake(appId, user.id);
   refresh(appId);
 }
-
-/** The heading tests are listed under. Empty: under none. */
-const Group = z.string().trim().max(40, "Keep the group's name to 40 characters.");
-
-const Goal = z.string().trim().min(8, "Say what a user does and what they should see, in a sentence.").max(600);
 
 const Details = z.array(GoalDetail, { error: "Something said about the test couldn't be read." }).max(10);
 
@@ -188,9 +149,8 @@ export async function makeTestAction(appId: string, goal: string, retries?: Goal
   const { user, app } = await requireApp(appId);
   const also = z.array(WalletProfileId).safeParse([...new Set(wallets ?? [])]);
   if (!also.success) return { error: NO_BRAND };
-  const parsed = Goal.safeParse(goal);
-  if (!parsed.success) return { error: parsed.error.issues[0]?.message };
-  if (looksLikeKey(parsed.data)) return { error: "That looks like a private key. Take it out: this text isn't encrypted." };
+  const parsed = readGoal(goal);
+  if ("error" in parsed) return parsed;
   const said = Details.safeParse((details ?? []).filter((d) => d.answer.trim()));
   if (!said.success) return { error: said.error.issues[0]?.message };
   if (said.data.some((d) => looksLikeKey(d.answer))) return { error: "One of your answers looks like a private key. Take it out: this text isn't encrypted." };
@@ -205,7 +165,7 @@ export async function makeTestAction(appId: string, goal: string, retries?: Goal
           .from(makes)
           .where(and(eq(makes.id, retries.makeId), eq(makes.appId, appId)))
       : [];
-  if (!(await startMake(appId, user.id, parsed.data, own.fund ?? tried?.state.fund, under.data || tried?.state.group, withEarlier(said.data, tried?.state.details), wallets ? also.data : tried?.state.wallets))) return { error: BUSY };
+  if (!(await startMake(appId, user.id, parsed.goal, own.fund ?? tried?.state.fund, under.data || tried?.state.group, withEarlier(said.data, tried?.state.details), wallets ? also.data : tried?.state.wallets))) return { error: MAKE_BUSY };
   if (retries) await dismissGoal(appId, retries);
   refresh(appId);
   return {};
@@ -235,7 +195,7 @@ const letGo = (make: typeof makes.$inferSelect) =>
 export async function retryMakeAction(makeId: string): Promise<{ error?: string }> {
   const lost = await lostMake(makeId);
   if (!lost) return {};
-  if (!(await startMake(lost.make.appId, lost.user.id, lost.goal, lost.make.state.fund, lost.make.state.group, lost.make.state.details, lost.make.state.wallets))) return { error: BUSY };
+  if (!(await startMake(lost.make.appId, lost.user.id, lost.goal, lost.make.state.fund, lost.make.state.group, lost.make.state.details, lost.make.state.wallets))) return { error: MAKE_BUSY };
   await letGo(lost.make);
   refresh(lost.make.appId);
   return {};
@@ -266,26 +226,8 @@ export async function stopMakeAction(makeId: string): Promise<void> {
  */
 export async function repairTestsAction(appId: string, testIds?: string[]): Promise<{ error?: string }> {
   const { app, user } = await requireApp(appId);
-  const rows = await appTests(db(), appId);
-  let ask: { testIds: string[]; then: string[] };
-  if (testIds) {
-    const own = rows.filter((t) => testIds.includes(t.id)).map((t) => t.id);
-    ask = { testIds: own, then: own };
-  } else {
-    const settled = await settledRuns(
-      db(),
-      rows.map((t) => t.id),
-    );
-    const stopped = repairAsk([...settled.values()].flatMap((r) => (r.result ? [{ testId: r.testId, repairable: Boolean(r.result.repairable), steps: r.result.steps }] : [])));
-    const waitingOnCode = rows.filter(unwritten).map((t) => t.id);
-    // Every test starts with its wallet's setup and reset, so all of that wallet's tests are run again once those are written.
-    const startless = rows.filter((t) => startUnwritten(app.suite, rowWallet(t), true)).map((t) => t.id);
-    ask = { testIds: [...new Set([...stopped.testIds, ...waitingOnCode])], then: [...new Set([...stopped.then, ...startless, ...waitingOnCode])] };
-  }
-  if (ask.then.length === 0) return { error: "Nothing needs repairing." };
-  const repairId = await queueRepair(db(), appId, ask, { userId: user.id });
-  if (!repairId) return { error: "A repair is going for this app already." };
-  await enqueue("repair.run", { repairId });
+  const started = await startRepair(app, user.id, testIds);
+  if ("error" in started) return started;
   refresh(appId);
   return {};
 }
@@ -391,9 +333,9 @@ export async function addCopiesAction(appId: string, testIds: string[] | "all", 
   await requireApp(appId);
   const brand = Brand.safeParse(wallet);
   if (!brand.success) return { error: NO_BRAND };
-  const made = await addCopies(db(), appId, testIds === "all" ? await allIds(appId) : testIds, brand.data);
+  const made = await addCopies(db(), appId, testIds === "all" ? await allTestIds(appId) : testIds, brand.data);
   if (runNow)
-    await run(
+    await startRun(
       appId,
       made.map((t) => t.id),
     );
@@ -420,7 +362,7 @@ export async function setWalletsAction(testId: string, wallets: string[], runNow
   const made: string[] = [];
   for (const w of wanted.data.filter((w) => !has.includes(w))) made.push(...(await addCopies(db(), row.appId, [root], w)).map((t) => t.id));
   if (gone.length > 0) await deleteTestsAction(row.appId, gone);
-  if (runNow && made.length > 0) await run(row.appId, made);
+  if (runNow && made.length > 0) await startRun(row.appId, made);
   refresh(row.appId);
   return {};
 }

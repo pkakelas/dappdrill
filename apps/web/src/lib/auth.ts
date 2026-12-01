@@ -1,18 +1,30 @@
 import "server-only";
-import { account, db, invitation, member, organization, session, user, verification } from "@dappdrill/db";
+import { account, db, invitation, jwks, member, oauthAccessToken, oauthClient, oauthClientAssertion, oauthClientResource, oauthConsent, oauthRefreshToken, oauthResource, organization, session, user, verification } from "@dappdrill/db";
+import { cimd } from "@better-auth/cimd";
+import { fetchClientMetadataResource } from "@better-auth/cimd/node";
+import { mcp } from "@better-auth/mcp";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { jwt } from "better-auth/plugins";
 import { organization as organizations } from "better-auth/plugins/organization";
 import { sendEmail } from "./email";
 import { env } from "./env";
 import { inviteEmail } from "./invite-email";
 import { INVITE_DAYS, personalOrgName, provisionOrganization, stopOrganizationJobs } from "./organizations";
 
+/** The MCP server's address (app/api/mcp), which is also what its access tokens are made out to. */
+export const MCP_URL = `${env.appUrl}/api/mcp`;
+
+// Tables of the plugins that sign an MCP client in (packages/db/src/schema/oauth.ts).
+const oauthTables = { jwks, oauthClient, oauthResource, oauthClientResource, oauthRefreshToken, oauthAccessToken, oauthConsent, oauthClientAssertion };
+
 export const auth = betterAuth({
   baseURL: env.appUrl,
   secret: process.env.BETTER_AUTH_SECRET,
-  database: drizzleAdapter(db(), { provider: "pg", schema: { user, session, account, verification, organization, member, invitation } }),
+  database: drizzleAdapter(db(), { provider: "pg", schema: { user, session, account, verification, organization, member, invitation, ...oauthTables } }),
+  // The jwt plugin's own /token hands a session a token of its own kind; only the OAuth server's tokens are wanted.
+  disabledPaths: ["/token"],
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: false,
@@ -51,6 +63,22 @@ export const auth = betterAuth({
         beforeDeleteOrganization: async ({ organization }) => stopOrganizationJobs(organization.id),
       },
     }),
+    // Signing an MCP client in (Claude Code, Cursor): an OAuth server whose tokens are good for MCP_URL only, signed
+    // with the jwt plugin's keys. A client says who it is by registering itself or by a document its id points at;
+    // either way the user is asked on /consent before it gets a token. Every token stands for a user who signed in:
+    // a client gets none on its own word (no client_credentials). A coding agent is a program on somebody's computer
+    // and answers at http://localhost or a scheme of its own without saying it is "native", so that is read off its address.
+    jwt({ disableSettingJwtHeader: true }),
+    mcp({
+      loginPage: "/login",
+      consentPage: "/consent",
+      resource: MCP_URL,
+      grantTypes: ["authorization_code", "refresh_token"],
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      clientRegistrationDefaultApplicationType: "infer",
+    }),
+    cimd({ fetchClientMetadataResource, metadataProfile: "mcp-2026-07-28" }),
     nextCookies(),
   ],
 });

@@ -109,6 +109,14 @@ organization plugin; tables `organization`, `member`, `invitation`). Roles are o
 what each may do is in `apps/web/src/lib/permissions.ts`. Server actions check with `orgAccess(orgId, permission)`
 or `requireApp(appId)` from `apps/web/src/lib/session.ts`; forms send their `orgId` rather than trusting the cookie.
 
+MCP: the web app is an MCP server at `/api/mcp` (`apps/web/src/lib/mcp/`), so a coding agent can list apps and tests,
+run them, read a result line by line, and have a test made or repaired, as the user who connected it. It signs in
+through our own Better Auth as an OAuth server (`mcp`, `jwt` and `cimd` plugins in `apps/web/src/lib/auth.ts`, tables in
+`packages/db/src/schema/oauth.ts`, the question put to the user on `/consent`), and a token stands for that user in
+every organization they belong to. The tools call the same functions as the server actions (`lib/runs.ts`,
+`lib/make.ts`) and find every app through `appFor(userId, appId)`; none changes a setting, reads a key or deletes.
+A run asked against another deploy goes only to the app's own host or one its organization has verified.
+
 ## Rules
 
 - TypeScript everywhere, ESM, packages consumed as source (no build step). Run with `tsx`.
