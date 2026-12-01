@@ -1,7 +1,24 @@
 "use server";
 
-import { KNOWN_CHAINS, newId, parseFixedResponse, parseStorageEntry, CONNECTED, DEFAULT_WALLET, WALLET_NAME, WalletId, WalletProfileId, chainInfo, startOf, withStart, type Action, type ChainConfig, type FixedResponse } from "@dappdrill/core";
-import { apps, db, encrypt, makes, setTestWith, testRuns, tests, updateApp, type AppSettings } from "@dappdrill/db";
+import {
+  KNOWN_CHAINS,
+  newId,
+  parseFixedResponse,
+  parseStorageEntry,
+  CONNECTED,
+  DEFAULT_WALLET,
+  WALLET_NAME,
+  TestWithId,
+  WalletId,
+  chainInfo,
+  startOf,
+  withStart,
+  type Action,
+  type PhoneWalletId,
+  type ChainConfig,
+  type FixedResponse,
+} from "@dappdrill/core";
+import { apps, db, encrypt, makes, setTestWith, testRuns, tests, updateApp, walletsOf, type AppSettings } from "@dappdrill/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -11,10 +28,10 @@ import type { ActionResult } from "@/lib/action-result";
 import { hostOf } from "@/lib/domains";
 import { NO_PAYER, readFund } from "@/lib/funds";
 import { withOwnerHints } from "@/lib/hints";
-import { startMake } from "@/lib/make";
+import { startLook, startMake } from "@/lib/make";
 import { readChainId } from "@/lib/rpc";
 import { plural } from "@/lib/format";
-import { LISTED_FIRST, readTestWith } from "@/lib/wallets";
+import { NO_WALLETS, readTestWith, readWallets } from "@/lib/wallets";
 import { looksLikeKey } from "@/lib/secrets";
 import { can, denied } from "@/lib/permissions";
 import { orgAccess, requireApp, requireUser } from "@/lib/session";
@@ -101,9 +118,9 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   if ("error" in a) return a;
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
-  const wallet = WalletProfileId.safeParse(form.get("wallet") ?? LISTED_FIRST);
-  if (!wallet.success) return { error: "Choose the name our wallet goes by in your app." };
-  const testWith = readTestWith(form);
+  const listed = readWallets(form);
+  if (!listed.length) return { error: NO_WALLETS };
+  const testWith = readTestWith(form, listed);
   const hints = String(form.get("hints") ?? "")
     .trim()
     .slice(0, 4000);
@@ -126,8 +143,9 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   const funds = funding ? { funding } : {};
   // On an app that exists, the form's untouched choice (a new account, nothing sent) doesn't replace the saved one.
   const chosen = !existing || key || account.account === "kept" || account.fund.length > 0 ? account : {};
-  // The form's untouched wallet doesn't replace the saved one either.
-  const primary = !existing || wallet.data !== LISTED_FIRST ? { wallets: [wallet.data] } : {};
+  // Wallets ticked here are added to the app's; none is taken away from this form, and the first stays the brand.
+  const had = existing ? walletsOf(existing.settings) : [];
+  const wallets = [...had, ...listed.filter((w) => !had.includes(w))];
 
   let appId = existing?.id;
   if (!existing) {
@@ -142,28 +160,31 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
         url: url.data,
         host,
         // No chains are asked for: the ones the app uses are found as it is explored, and Settings can name them.
-        settings: { wallets: [wallet.data], ...(testWith.length ? { testWith } : {}), chains: [], ...chosen, ...funds },
+        // The wallets ticked are set below, where a wallet on a phone gets a start of its own and a look.
+        settings: { wallets, chains: [], ...chosen, ...funds },
         // Every test starts as a user whose wallet is connected; what the owner answered is the app's first notes.
         suite: { setup: CONNECTED, notes: withOwnerHints([], hints), signing: "allowed" },
         ...key,
       });
-  } else if (can(a.role, "apps.manage") && ("wallets" in primary || hints || funding || key || "account" in chosen)) {
-    const settings = { ...existing.settings, ...primary, ...chosen, ...funds };
+  } else if (can(a.role, "apps.manage") && (wallets.join() !== existing.settings.wallets.join() || hints || funding || key || "account" in chosen)) {
+    const settings = { ...existing.settings, wallets, ...chosen, ...funds };
     // The suite is changed as the row holds it now: a make may be writing notes to it.
     await updateApp(db(), existing.id, (now) => ({ settings, ...(hints ? { suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints) } } : {}), ...key }));
   }
   // Wallets ticked here are added to those the app is tested with; none is taken away from this form.
-  if (existing && can(a.role, "apps.manage") && testWith.length) {
-    const [now] = await db().select({ settings: apps.settings }).from(apps).where(eq(apps.id, existing.id));
-    const had = now?.settings.testWith ?? [];
-    await setTestWith(
+  let looks: PhoneWalletId[] = [];
+  if (testWith.length && (!existing || can(a.role, "apps.manage"))) {
+    const [now] = await db().select({ settings: apps.settings }).from(apps).where(eq(apps.id, appId!));
+    const tested = now?.settings.testWith ?? [];
+    ({ looks } = await setTestWith(
       db(),
-      existing.id,
-      WalletProfileId.options.filter((w) => had.includes(w) || testWith.includes(w)),
-    );
+      appId!,
+      TestWithId.options.filter((w) => tested.includes(w) || testWith.includes(w)),
+    ));
   }
   const hasTests = existing ? (await db().select({ id: tests.id }).from(tests).where(eq(tests.appId, existing.id)).limit(1)).length > 0 : false;
   if (!hasTests) await startMake(appId!, a.user.id);
+  for (const w of looks) await startLook(appId!, a.user.id, w);
   revalidatePath("/", "layout"); // the app switcher lists it
   redirect(`/apps/${appId}`);
 }
@@ -173,7 +194,7 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
 const Signing = z.enum(["allowed", "setup", "refused"]);
 
 export async function saveSettingsAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  const { app, role } = await requireApp(String(form.get("appId")));
+  const { app, role, user } = await requireApp(String(form.get("appId")));
   if (!can(role, "apps.manage")) return { error: denied("apps.manage") };
   const name = String(form.get("name") ?? "")
     .trim()
@@ -220,10 +241,10 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   // One entry per chain, and an RPC the user gave beats ours.
   const chains = [...new Map([...known, ...others].map((c) => [c.id, c])).values()];
 
-  // Our wallet goes by one name in the app; another wallet is tested with copies of the tests.
-  const listed = WalletProfileId.safeParse(form.get("wallet"));
-  const testWith = readTestWith(form);
-  if (!listed.success) return { error: "Choose the name our wallet goes by in your app." };
+  // The wallets the app's users connect with. Our wallet goes by the first browser one; another is tested with copies of the tests, or with tests of its own on a phone.
+  const listed = readWallets(form);
+  if (!listed.length) return { error: NO_WALLETS };
+  const testWith = readTestWith(form, listed);
 
   const key = keyIn ? readKey(keyIn) : removeKey ? { liveKeyEnc: null, liveKeyAddress: null } : undefined;
   if (key && "error" in key) return key;
@@ -265,7 +286,7 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
 
   const settings: AppSettings = {
     ...app.settings,
-    wallets: [listed.data],
+    wallets: listed,
     chains,
     ...account,
     funding: funding || undefined,
@@ -282,11 +303,14 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     ...key,
     ...(headers ? { accessHeadersEnc: headers.enc, accessHeaderNames: headers.names } : {}),
   }));
-  const { made, deleted } = await setTestWith(db(), app.id, testWith);
+  const { made, deleted, looks } = await setTestWith(db(), app.id, testWith);
+  const started: PhoneWalletId[] = [];
+  for (const w of looks) if (await startLook(app.id, user.id, w)) started.push(w);
   revalidatePath("/", "layout"); // the name shows in the app switcher
   const copied = made.length ? ` ${plural(made.length, "test")} copied to run with ${listNames([...new Set(made.map((t) => t.wallet!))])}. ${made.length === 1 ? "It runs" : "They run"} in the next run.` : "";
-  const removed = deleted ? ` ${plural(deleted, "copy", "copies")} deleted.` : "";
-  return { ok: `Saved.${copied}${removed}` };
+  const removed = deleted ? ` ${plural(deleted, "test")} deleted.` : "";
+  const making = started.length ? ` ${listNames(started)}'s own tests are being made on a phone.` : "";
+  return { ok: `Saved.${copied}${removed}${making}` };
 }
 
 /** "Rabby", "Rabby and Trust Wallet". */

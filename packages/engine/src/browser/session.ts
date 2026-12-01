@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { z } from "zod";
 import type { BrowserContext, Page } from "playwright";
-import { DEFAULT_WALLET, newId, nowIso, type ConsoleEntry, type DrillEventSink, type DrillTarget, type RpcLogEntry, type WalletId } from "@dappdrill/core";
+import { DEFAULT_WALLET, brandOf, isPhone, newId, nowIso, type ConsoleEntry, type DrillEventSink, type DrillTarget, type RpcLogEntry, type WalletId } from "@dappdrill/core";
 import type { ChainController, DrillSession, WalletPolicy } from "../types.js";
 import type { PageSide, SessionWallet } from "../wallet/session-wallet.js";
 import { sessionWallet } from "../wallet/wallets.js";
@@ -84,7 +84,12 @@ export async function createSession(target: DrillTarget, chains: ChainController
   if (configs.length === 0) throw new Error("createSession needs at least one chain");
   // A wallet remembers the sites it is connected to and the network it was on, so a session that
   // carries on from saved storage does too. Without it the app finds its own sign-in but no wallet.
-  const before = opts.storageState ? await readFile(walletFile(opts.storageState), "utf8").then((s) => WalletState.parse(JSON.parse(s)), () => undefined) : undefined;
+  const before = opts.storageState
+    ? await readFile(walletFile(opts.storageState), "utf8").then(
+        (s) => WalletState.parse(JSON.parse(s)),
+        () => undefined,
+      )
+    : undefined;
   const startChainId = opts.startChainId ?? (before && chains.has(before.chainId) ? before.chainId : configs[0]!.id);
 
   const contextOptions = {
@@ -100,7 +105,7 @@ export async function createSession(target: DrillTarget, chains: ChainController
     accounts: target.accounts,
     startChainId,
     policy: opts.policy,
-    brand: target.wallets[0],
+    brand: brandOf(target.wallets),
     twoWallets: opts.twoWallets,
     storageState: opts.storageState,
     connected: before?.connected,
@@ -262,7 +267,8 @@ class Session implements EngineSession {
     }
   }
 
-  async close(): Promise<{ video?: string; trace?: string }> {
+  /** `phone`: what was done on the phone, for a wallet on one; written as the wallet lets the phone go. */
+  async close(): Promise<{ video?: string; trace?: string; phone?: string }> {
     if (this.closed) return {};
     this.closed = true;
     if (this.frameTimer) clearInterval(this.frameTimer);
@@ -282,7 +288,15 @@ class Session implements EngineSession {
     }
     await this.context.close().catch(() => {});
     // A recording of the wallet's own tab, or of an empty one, is no part of the test's.
-    for (const other of this.pages) if (other !== this.page && this.wallet.owns(other)) await other.video()?.path().then((file) => rm(file, { force: true }), () => {});
+    for (const other of this.pages)
+      if (other !== this.page && this.wallet.owns(other))
+        await other
+          .video()
+          ?.path()
+          .then(
+            (file) => rm(file, { force: true }),
+            () => {},
+          );
     let video: string | undefined;
     if (videoHandle) {
       try {
@@ -296,7 +310,7 @@ class Session implements EngineSession {
     }
     await this.closeBrowser().catch(() => {});
     await pruneFrames(this.dirs.frames, this.id);
-    return { video, trace };
+    return { video, trace, ...(isPhone(this.wallet.id) ? { phone: path.join("phone", `${this.id}.json`) } : {}) };
   }
 }
 

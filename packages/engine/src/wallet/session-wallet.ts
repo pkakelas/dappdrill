@@ -56,8 +56,6 @@ export interface SessionWallet extends WalletController {
   keep(storageState: string): Promise<void>;
   /** After the browser has closed. */
   dispose(): Promise<void>;
-  /** A wallet on a phone: opens what a QR code on the page says, as its user scanning it would. */
-  scan?(uri: string): Promise<void>;
 }
 
 /** An address handed to viem: an EVM wallet's. An XRP Ledger wallet has none to give. */

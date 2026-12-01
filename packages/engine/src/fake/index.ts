@@ -18,7 +18,33 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { DEFAULT_WALLET, isCode, LineResult, newId, nowIso, sentence, startOf, suiteFor, Test, WALLET_NAME, walletOf, walletsOf, type Action, type ChainConfig, type Check, type DrillEventSink, type DrillTarget, type Part, type SigningReview, type Start, type Suite, type TestResult, type WalletId } from "@dappdrill/core";
+import {
+  brandOf,
+  DEFAULT_WALLET,
+  isCode,
+  isPhone,
+  LineResult,
+  newId,
+  nowIso,
+  sentence,
+  startOf,
+  suiteFor,
+  Test,
+  WALLET_NAME,
+  walletOf,
+  walletsOf,
+  type Action,
+  type ChainConfig,
+  type Check,
+  type DrillEventSink,
+  type DrillTarget,
+  type Part,
+  type SigningReview,
+  type Start,
+  type Suite,
+  type TestResult,
+  type WalletId,
+} from "@dappdrill/core";
 import type * as api from "../api.js";
 import { makeEach, TOGETHER } from "../make/each.js";
 import { stripedPng } from "./png.js";
@@ -61,19 +87,92 @@ interface Canned {
 }
 
 const CANNED: Canned[] = [
-  { goal: "A user with USDC in the wallet deposits 100 of it into the vault.", why: "It is what the app is for", name: "Deposit 100 USDC", do: "Type 100 into the amount field and click Deposit, then approve the request in the wallet.", says: "Deposited 100 USDC", claim: "The vault balance is 100 USDC higher than before the deposit.", ends: "passes" },
-  { goal: "A user with 100 USDC in the vault takes 40 of it back.", why: "Funds would be stuck", name: "Withdraw 40 USDC", do: "Open the Withdraw tab, type 40 and click Withdraw, then approve the request in the wallet.", says: "Withdrawn 40 USDC", claim: "The vault balance is 40 USDC lower than before the withdrawal.", ends: "fails" },
-  { goal: "A user claims the rewards the vault shows for them.", why: "Rewards are why users stay", name: "Claim rewards", do: "Click Claim rewards and approve the request in the wallet.", says: "Rewards claimed", claim: "The rewards figure is back to zero.", ends: "dangerous" },
-  { goal: "A user who asks to deposit more than the wallet holds is told so, and the wallet is asked nothing.", why: "A failed transaction costs gas", name: "Deposit more than the balance", do: "Type 5000000 into the amount field.", says: "Insufficient balance", claim: "The Deposit button can't be clicked.", ends: "passes", unwritten: true },
-  { goal: "A user who says no in the wallet while depositing is told the deposit was cancelled.", why: "A stuck spinner looks like lost funds", name: "Reject a deposit", do: "Type 100 into the amount field and click Deposit, then reject the request in the wallet.", says: "Deposit cancelled", claim: "The form can be used again.", ends: "unsteady" },
+  {
+    goal: "A user with USDC in the wallet deposits 100 of it into the vault.",
+    why: "It is what the app is for",
+    name: "Deposit 100 USDC",
+    do: "Type 100 into the amount field and click Deposit, then approve the request in the wallet.",
+    says: "Deposited 100 USDC",
+    claim: "The vault balance is 100 USDC higher than before the deposit.",
+    ends: "passes",
+  },
+  {
+    goal: "A user with 100 USDC in the vault takes 40 of it back.",
+    why: "Funds would be stuck",
+    name: "Withdraw 40 USDC",
+    do: "Open the Withdraw tab, type 40 and click Withdraw, then approve the request in the wallet.",
+    says: "Withdrawn 40 USDC",
+    claim: "The vault balance is 40 USDC lower than before the withdrawal.",
+    ends: "fails",
+  },
+  {
+    goal: "A user claims the rewards the vault shows for them.",
+    why: "Rewards are why users stay",
+    name: "Claim rewards",
+    do: "Click Claim rewards and approve the request in the wallet.",
+    says: "Rewards claimed",
+    claim: "The rewards figure is back to zero.",
+    ends: "dangerous",
+  },
+  {
+    goal: "A user who asks to deposit more than the wallet holds is told so, and the wallet is asked nothing.",
+    why: "A failed transaction costs gas",
+    name: "Deposit more than the balance",
+    do: "Type 5000000 into the amount field.",
+    says: "Insufficient balance",
+    claim: "The Deposit button can't be clicked.",
+    ends: "passes",
+    unwritten: true,
+  },
+  {
+    goal: "A user who says no in the wallet while depositing is told the deposit was cancelled.",
+    why: "A stuck spinner looks like lost funds",
+    name: "Reject a deposit",
+    do: "Type 100 into the amount field and click Deposit, then reject the request in the wallet.",
+    says: "Deposit cancelled",
+    claim: "The form can be used again.",
+    ends: "unsteady",
+  },
 ];
-const TOTAL = { what: "The vault's total differs from the sum of its rows", expected: "The page lists two positions under “Your total”, so the total is their sum.", saw: "Your total reads 104.20 USDC; the rows read 100.00 and 3.10.", goal: "A user with a deposit sees a total that equals the sum of the rows under it." };
+const TOTAL = {
+  what: "The vault's total differs from the sum of its rows",
+  expected: "The page lists two positions under “Your total”, so the total is their sum.",
+  saw: "Your total reads 104.20 USDC; the rows read 100.00 and 3.10.",
+  goal: "A user with a deposit sees a total that equals the sum of the rows under it.",
+};
 const FAULTS: Partial<Record<Canned["ends"], { what: string; expected: string; saw: string }>> = {
   fails: { what: "A withdrawal leaves the vault balance as it was", expected: "The page says “Withdrawn 40 USDC”, so the vault balance falls by 40.", saw: "The vault balance still reads 100.00 USDC after the withdrawal was mined." },
   dangerous: { what: "Claim rewards asks for an unlimited USDC approval", expected: "The button says “Claim rewards”, so the wallet is asked to claim.", saw: "The wallet was asked to approve unlimited USDC for a contract with no verified source." },
 };
 
-const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "test";
+/** What the fake app has to test with a wallet on a phone: signing in by its code, and what the phone can do to that. */
+const ON_PHONE = (name: string): Canned[] => [
+  {
+    goal: `A user signs in by scanning the code with ${name}, and the page shows their account.`,
+    why: "It is how a phone user gets in",
+    name: `Connect ${name} by scanning the code`,
+    do: `Click “Connect wallet”, pick ${name}, and scan the code with the phone.`,
+    says: "rPdSh",
+    claim: "The page no longer offers to connect a wallet.",
+    ends: "passes",
+  },
+  {
+    goal: `A user declines the sign-in in ${name}; the app stays signed out and offers the wallets again.`,
+    why: "A refusal must not leave a spinner",
+    name: `Refuse the sign-in in ${name}`,
+    do: `Click “Connect wallet”, pick ${name}, scan the code, and decline the sign-in in ${name}.`,
+    says: name,
+    claim: "No account is signed in.",
+    ends: "passes",
+  },
+];
+
+const slug = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40) || "test";
 const endsOf = (test: Pick<Test, "name" | "goal">): Canned["ends"] => (/withdraw|takes .* back/i.test(`${test.name} ${test.goal}`) ? "fails" : /claim/i.test(test.name) ? "dangerous" : "passes");
 
 /** The line as a repair leaves it: an action recorded, a check as a fact about the page. */
@@ -150,7 +249,18 @@ function review(test: Test, dangerous: boolean): SigningReview {
     title: "Unlimited USDC approval to an unverified contract",
     summary: "The Claim button asks for an unlimited USDC approval to a contract with no verified source, not a claim.",
     ui: { buttonLabel: "Claim rewards", pageUrl: "/vault" },
-    decoded: { kind: "transaction", to: USDC, contractName: "USDC", functionName: "approve", signature: "approve(address,uint256)", args: [{ name: "spender", type: "address", value: spender, display: spender }, { name: "amount", type: "uint256", value: "115792089237316195423570985008687907853269984665640564039457584007913129639935", display: "unlimited" }], abiSource: "sourcify" },
+    decoded: {
+      kind: "transaction",
+      to: USDC,
+      contractName: "USDC",
+      functionName: "approve",
+      signature: "approve(address,uint256)",
+      args: [
+        { name: "spender", type: "address", value: spender, display: spender },
+        { name: "amount", type: "uint256", value: "115792089237316195423570985008687907853269984665640564039457584007913129639935", display: "unlimited" },
+      ],
+      abiSource: "sourcify",
+    },
     approvals: [{ standard: "erc20", token: USDC, symbol: "USDC", spender, amount: "", display: "unlimited USDC", unlimited: true }],
     checks: [
       { id: "ui-match", label: "Matches the button", status: "fail", detail: "The button says Claim rewards; the request is an approval." },
@@ -175,7 +285,7 @@ const goingOn = (input: api.RunSuiteInput, sink: DrillEventSink): Going => ({ di
 const NOT_CODE = "This line isn't written as code yet.";
 
 /** The name the app lists a wallet under: the default one passes for the wallet the app is told it is. */
-const listedName = (target: DrillTarget, wallet: WalletId) => WALLET_NAME[wallet === DEFAULT_WALLET ? (target.wallets[0] ?? "metamask") : wallet];
+const listedName = (target: DrillTarget, wallet: WalletId) => WALLET_NAME[wallet === DEFAULT_WALLET ? brandOf(target.wallets) : wallet];
 
 /** What doing a setup line looks like in the browser. */
 const connected = (target: DrillTarget, wallet: WalletId) => ["Clicked Connect wallet", `Chose ${listedName(target, wallet)}`];
@@ -219,15 +329,36 @@ async function run(test: Test, ends: Canned["ends"], going: Going, onLine?: (ind
   const signingReviews = signs ? [review(test, ends === "dangerous")] : [];
   // A test that signs asks for that; one about the wallet itself asks to connect or switch; the rest ask nothing.
   const walletAsked = signs ? (["sign"] as const) : /connect|switch|network|wallet/i.test(test.name) ? (["connect", "switch"] as const) : [];
-  const base = { testId: test.id, wallet: { id: walletOf(test) }, steps, values: {}, cleanup: [], reset: resetOf(going), signingReviews, walletAsked: [...walletAsked], rerun: false, durationMs: Date.now() - t0, costUsd: 0 };
+  const phone = isPhone(walletOf(test)) ? await phoneLog(going.dir, test) : undefined;
+  const base = {
+    testId: test.id,
+    wallet: { id: walletOf(test) },
+    ...(phone ? { phone } : {}),
+    steps,
+    values: {},
+    cleanup: [],
+    reset: resetOf(going),
+    signingReviews,
+    walletAsked: [...walletAsked],
+    rerun: false,
+    durationMs: Date.now() - t0,
+    costUsd: 0,
+  };
   if (stopsAt >= 0) return { ...base, outcome: "unverified", reason: `“${sentence(test.steps[stopsAt]!)}”: ${NOT_CODE}`, repairable: true };
-  const reason =
-    ends === "fails"
-      ? `“${sentence(test.steps[failsAt]!)}”: ${FAULTS.fails!.saw}`
-      : ends === "dangerous"
-        ? `The wallet was asked for something dangerous: ${signingReviews[0]!.title}. ${signingReviews[0]!.explanation}`
-        : undefined;
+  const reason = ends === "fails" ? `“${sentence(test.steps[failsAt]!)}”: ${FAULTS.fails!.saw}` : ends === "dangerous" ? `The wallet was asked for something dangerous: ${signingReviews[0]!.title}. ${signingReviews[0]!.explanation}` : undefined;
   return { ...base, outcome: reason ? "failed" : "passed", reason, repairable: false };
+}
+
+/** What the phone showed while a test ran with a wallet on one, written where a real run writes it. */
+async function phoneLog(dir: string, test: Test): Promise<string> {
+  const rel = `phone/${test.id}-${pictures++}.json`;
+  const said = ["on the phone at adb://127.0.0.1:5037", "ready in 6120ms", "scanned https://xumm.app/sign/0b6e…", "phone: Sign In · rPdSh…45nAv · Slide to accept", `asks: Sign In · ${test.name}`, "phone: Signed · Close"].map((message, i) => ({
+    at: new Date(Date.now() - (6 - i) * 2000).toISOString(),
+    message,
+  }));
+  await mkdir(path.join(dir, "phone"), { recursive: true });
+  await writeFile(path.join(dir, rel), JSON.stringify({ wallet: walletOf(test), phone: "adb://127.0.0.1:5037", said }, null, 2));
+  return rel;
 }
 
 /** What a model did in the browser, sent the way the browser tools send it. */
@@ -236,7 +367,8 @@ const did = (dir: string, sink: DrillEventSink, text: string) => sink({ type: "d
 const makeTest: Engine["makeTest"] = async (input, sink = () => {}, say = () => {}) => {
   const t0 = Date.now();
   const going = goingOn(input, sink);
-  const known = CANNED.find((c) => c.goal === input.goal);
+  const wallet = input.wallet ?? DEFAULT_WALLET;
+  const known = [...CANNED, ...(isPhone(wallet) ? ON_PHONE(WALLET_NAME[wallet]) : [])].find((c) => c.goal === input.goal);
   const canned = known ?? { ...typed(input.goal), ...(input.suspicion ? { name: "Total equals the rows" } : {}) };
   const ends = known?.ends ?? endsOf(canned);
   const done = (more: Partial<api.Made>): api.Made => ({ proven: false, notes: [], findings: [], repairs: [], dismissed: [], runs: [], draftUsd: 0.21, costUsd: 0.38, durationMs: Date.now() - t0, ...more });
@@ -247,7 +379,7 @@ const makeTest: Engine["makeTest"] = async (input, sink = () => {}, say = () => 
     await frame(going.dir, sink, `${going.url}${input.startPath ?? "/"}`);
     await did(going.dir, sink, done);
   }
-  const test = testFor(canned);
+  const test = { ...testFor(canned), ...(wallet !== DEFAULT_WALLET ? { wallet } : {}) };
   say(`Drafted “${test.name}”: ${test.steps.length} lines, $0.21`);
 
   const runs: TestResult[] = [];
@@ -257,7 +389,8 @@ const makeTest: Engine["makeTest"] = async (input, sink = () => {}, say = () => 
     runs.push(went);
     say(`Run ${n}: ${went.outcome === "passed" ? "Passed" : "Failed"}, 1 s.${went.reason ? ` ${went.reason}` : ""}`);
   }
-  if (ends === "unsteady") return done({ test, runs, worded: runs.length, why: "“Deposit cancelled” showed in one run and was gone before the check looked in the next.", ask: "After a rejected deposit, how long should “Deposit cancelled” stay on screen?" });
+  if (ends === "unsteady")
+    return done({ test, runs, worded: runs.length, why: "“Deposit cancelled” showed in one run and was gone before the check looked in the next.", ask: "After a rejected deposit, how long should “Deposit cancelled” stay on screen?" });
   if (input.suspicion) return done({ test, runs, proven: true, stands: "passed", dismissed: ["The total includes rewards not yet claimed, which the page says under the figure."] });
   const fault = FAULTS[ends];
   if (!fault) return done({ test, runs, proven: true, stands: "passed", notes: ends === "passes" && /deposit 100/i.test(test.name) ? ["The first deposit asks for an approval before the deposit itself."] : [] });
@@ -265,7 +398,8 @@ const makeTest: Engine["makeTest"] = async (input, sink = () => {}, say = () => 
   return done({ test, runs, proven: true, stands: "failed", findings: [{ ...fault, proven: true }] });
 };
 
-async function look(input: api.RunSuiteInput, sink: DrillEventSink, say: (text: string) => void = () => {}): Promise<api.Looked> {
+async function look(input: api.RunSuiteInput & { wallet?: WalletId }, sink: DrillEventSink, say: (text: string) => void = () => {}): Promise<api.Looked> {
+  const wallet = input.wallet ?? DEFAULT_WALLET;
   const t0 = Date.now();
   const dir = path.join(input.artifactsDir, "look");
   await sink({ type: "chains", chains: chainsOf(input.target) });
@@ -276,10 +410,11 @@ async function look(input: api.RunSuiteInput, sink: DrillEventSink, say: (text: 
     await did(dir, sink, `Opened ${page}`);
   }
   await beat(input.signal, 5);
-  const have = new Set(input.suite.tests.map((t) => t.goal));
+  const have = new Set(suiteFor(input.suite, wallet).tests.map((t) => t.goal));
+  const canned = isPhone(wallet) ? ON_PHONE(WALLET_NAME[wallet]) : CANNED;
   return {
     summary: "Harbor Vault takes USDC deposits and pays rewards on them. Everything happens on the Vault page.",
-    goals: CANNED.filter((c) => !have.has(c.goal)).map((c) => ({ goal: c.goal, startPath: "/vault", why: c.why })),
+    goals: canned.filter((c) => !have.has(c.goal)).map((c) => ({ goal: c.goal, startPath: "/vault", why: c.why })),
     notes: input.suite.notes.some((n) => n.from === "look") ? [] : ["The Withdraw tab only appears once the wallet has a deposit."],
     problems: have.size ? [] : [TOTAL],
     chains: chainsOf(input.target),
@@ -294,8 +429,8 @@ const makeTests: Engine["makeTests"] = async (input, sink = () => {}, progress =
   const t0 = Date.now();
   const looked = await look(input, sink, progress.say);
   progress.onLooked?.(looked);
-  // A kept account is one account: its tests are made one at a time.
-  const together = input.target.account === "kept" ? 1 : (input.together ?? TOGETHER);
+  // A kept account is one account, and a phone one phone: their tests are made one at a time.
+  const together = input.target.account === "kept" || (input.wallet && isPhone(input.wallet)) ? 1 : (input.together ?? TOGETHER);
   const made = await makeEach(looked, { ...input, together }, (asked, n) => makeTest({ ...input, ...asked, artifactsDir: path.join(input.artifactsDir, `make-${n}`) }, sink, (text) => progress.say?.(text, n)), progress);
   return { ...made, looked, costUsd: looked.costUsd + made.attempts.reduce((sum, a) => sum + (a.made?.costUsd ?? 0), 0), durationMs: Date.now() - t0 };
 };
@@ -319,7 +454,21 @@ const runSuite: Engine["runSuite"] = async (input, sink = () => {}, progress = {
     const stuck = setup?.some((line) => line.status !== "pass");
     for (const test of suite.tests) {
       if (stuck) {
-        tests.push({ testId: test.id, wallet: { id: wallet }, outcome: "unverified", reason: `The setup didn't finish. ${NOT_CODE}`, steps: test.steps.map(() => LineResult.parse({ status: "skipped", by: "code" })), values: {}, cleanup: [], reset: [], repairable: true, signingReviews: [], rerun: false, durationMs: 0, costUsd: 0 });
+        tests.push({
+          testId: test.id,
+          wallet: { id: wallet },
+          outcome: "unverified",
+          reason: `The setup didn't finish. ${NOT_CODE}`,
+          steps: test.steps.map(() => LineResult.parse({ status: "skipped", by: "code" })),
+          values: {},
+          cleanup: [],
+          reset: [],
+          repairable: true,
+          signingReviews: [],
+          rerun: false,
+          durationMs: 0,
+          costUsd: 0,
+        });
         progress.onTest?.(tests.at(-1)!);
         continue;
       }
@@ -345,9 +494,7 @@ function setupOf(suite: Suite, target: DrillTarget, wallet: WalletId): LineResul
   if (!lines) return undefined;
   const stopsAt = lines.findIndex((line) => !isCode(line));
   return lines.map((_, i) =>
-    stopsAt < 0 || i < stopsAt
-      ? LineResult.parse({ status: "pass", by: "code", did: connected(target, wallet) })
-      : LineResult.parse(i === stopsAt ? { status: "unsure", by: "code", note: NOT_CODE } : { status: "skipped", by: "code" }),
+    stopsAt < 0 || i < stopsAt ? LineResult.parse({ status: "pass", by: "code", did: connected(target, wallet) }) : LineResult.parse(i === stopsAt ? { status: "unsure", by: "code", note: NOT_CODE } : { status: "skipped", by: "code" }),
   );
 }
 
@@ -368,7 +515,10 @@ const repairSuite: Engine["repairSuite"] = async (input, sink = () => {}, progre
   for (const wallet of used.length > 0 ? used : [DEFAULT_WALLET]) {
     const was = startOf(suite, wallet);
     const now: Start = { setup: again(was.setup), reset: again(was.reset) };
-    for (const [part, name] of [[now.setup, "setup"], [now.reset, "reset"]] as const) {
+    for (const [part, name] of [
+      [now.setup, "setup"],
+      [now.reset, "reset"],
+    ] as const) {
       if (!part) continue;
       parts++;
       progress.say?.(`Recording the ${name}${wallet === DEFAULT_WALLET ? "" : ` with ${WALLET_NAME[wallet]}`} again`);

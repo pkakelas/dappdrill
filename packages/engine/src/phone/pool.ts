@@ -10,13 +10,17 @@ const waiting: ((phone: Phone) => void)[] = [];
 
 function all(): Phone[] {
   if (!phones) {
-    phones = (process.env.DAPPDRILL_PHONES ?? "").split(",").filter((s) => s.trim()).map(Phone.parse);
+    phones = (process.env.DAPPDRILL_PHONES ?? "")
+      .split(",")
+      .filter((s) => s.trim())
+      .map(Phone.parse);
     free.push(...phones);
   }
   return phones;
 }
 
-export const hasPhones = () => all().length > 0;
+export const phoneCount = () => all().length;
+export const hasPhones = () => phoneCount() > 0;
 
 /** A phone of this test's own, once one is free. */
 export function takePhone(signal?: AbortSignal): Promise<Phone> {

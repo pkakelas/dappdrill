@@ -1,4 +1,4 @@
-import { WALLET_NAME, type MakeGoal, type WalletId } from "@dappdrill/core";
+import { isPhone, WALLET_NAME, type MakeGoal, type WalletId } from "@dappdrill/core";
 import type { makes, RepairState } from "@dappdrill/db";
 import Link from "next/link";
 import type { ReactNode } from "react";
@@ -165,7 +165,18 @@ export function MakeWork({ appUrl, make, next = [], first, email }: { appUrl: st
   const log = (current ? current.log : exploring ? state.log : undefined) ?? [];
   const latest = log.at(-1)?.text ?? said;
   const done = state.goals.filter((g) => g.status === "kept" || g.status === "not-kept").length;
-  const headline = queued ? "Waiting for a browser" : make.goal ? "Generating your test" : exploring ? `Exploring ${hostFromUrl(appUrl)}` : current ? `${done} of ${plural(state.goals.length, "test")} done` : "Finishing up";
+  // A look with a wallet on a phone makes that wallet's own tests, and waits for a phone rather than a browser.
+  const phone = make.wallet && isPhone(make.wallet) ? WALLET_NAME[make.wallet] : undefined;
+  const waitingFor = phone ? "a phone" : "a browser";
+  const headline = queued
+    ? `Waiting for ${waitingFor}`
+    : make.goal
+      ? "Generating your test"
+      : exploring
+        ? `Exploring ${hostFromUrl(appUrl)}${phone ? ` with ${phone}` : ""}`
+        : current
+          ? `${done} of ${plural(state.goals.length, `${phone ? `${phone} ` : ""}test`)} done`
+          : "Finishing up";
   const ahead = [
     ...state.goals.filter((g) => g !== current && (g.status === "making" || g.status === "waiting")).map((g, i) => ({ key: `g${i}`, text: g.goal, word: g.status === "making" ? <span className="text-live">Generating</span> : undefined })),
     ...next.flatMap((m) => (m.goal ? [{ key: m.id, text: m.goal, word: undefined }] : [])),
@@ -177,7 +188,7 @@ export function MakeWork({ appUrl, make, next = [], first, email }: { appUrl: st
       appUrl={appUrl}
       row={make}
       frame={frame}
-      doing={queued ? "Waiting for a browser…" : latest ? saidShort(latest) : `${headline}…`}
+      doing={queued ? `Waiting for ${waitingFor}…` : latest ? saidShort(latest) : `${headline}…`}
       status={queued ? "Queued" : exploring ? "Exploring" : "Generating tests"}
       headline={headline}
       stages={make.goal ? undefined : makeStages(make)}
@@ -242,8 +253,12 @@ export function RepairWork({ appId, appUrl, repair: row, first = [] }: { appId: 
   const headline = queued
     ? "Waiting for a browser"
     : names
-      ? underway ? `${done} of ${plural(tests.length, "test")} ready` : `Recording the setup with ${names}`
-      : underway ? `${done} of ${plural(tests.length, "test")} repaired` : "Repairing the setup";
+      ? underway
+        ? `${done} of ${plural(tests.length, "test")} ready`
+        : `Recording the setup with ${names}`
+      : underway
+        ? `${done} of ${plural(tests.length, "test")} repaired`
+        : "Repairing the setup";
   const working = names ? `Setting up ${names}` : "Repairing tests";
   const log = state.log ?? [];
   const latest = log.at(-1)?.text ?? state.said;

@@ -4,7 +4,7 @@
  */
 import { z } from "zod";
 import { Fund } from "./run.js";
-import { WalletProfileId } from "./script.js";
+import { TestWithId } from "./script.js";
 import { GoalDetail, LineStatus, Suite, type Action, type LineResult } from "./suite.js";
 
 /** What a suite holds besides its tests: the setup, the notes, and what may be signed. Kept with the app. */
@@ -128,7 +128,7 @@ export const MakeState = z.object({
   /** With one goal asked for by the owner: what they said about it, kept with its test. */
   details: z.array(GoalDetail).max(10).optional(),
   /** With one goal asked for by the owner: the other wallets its test runs with too, a copy for each made once it is kept. */
-  wallets: z.array(WalletProfileId).max(WalletProfileId.options.length).optional(),
+  wallets: z.array(TestWithId).max(TestWithId.options.length).optional(),
   /** With one goal asked for by the owner, whose making broke on our side: the owner tried it again or dismissed it, so it no longer waits for them. */
   dismissed: z.boolean().optional(),
 });

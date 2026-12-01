@@ -2,7 +2,7 @@
  * A test for each goal, so many at a time, and what each make adds to the suite. No browser and no
  * model in here: the make itself is handed in.
  */
-import { withNotes, type SetupStuck, type Suite } from "@dappdrill/core";
+import { withNotes, type SetupStuck, type Suite, type WalletId } from "@dappdrill/core";
 import type { RunSuiteInput } from "../run/suite.js";
 import type { Finding } from "./draft.js";
 import { MAX_GOALS, type Looked } from "./look.js";
@@ -24,6 +24,8 @@ export interface MakeTestsInput extends RunSuiteInput {
   together?: number;
   /** The most the look and the makes may spend together, in dollars. No new work starts once it is reached. */
   maxUsd?: number;
+  /** The wallet the look and the tests are made with: the default one when left out. */
+  wallet?: WalletId;
 }
 
 /** What a make spends in all: the look and every test made, the ones still going included. */
@@ -139,7 +141,12 @@ export async function makeEach(
   const stops = async (goal: string) => {
     if (!stoppers.length || !input.stoppedBy) return undefined;
     // When it can't be told, the goal is tried: that costs a make, not a test.
-    const i = await input.stoppedBy(goal, stoppers.map((b) => b.text)).catch(() => undefined);
+    const i = await input
+      .stoppedBy(
+        goal,
+        stoppers.map((b) => b.text),
+      )
+      .catch(() => undefined);
     return i === undefined ? undefined : stoppers[i];
   };
 

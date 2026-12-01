@@ -47,6 +47,7 @@ interface Walked {
   /** What the app asked the wallet for, from opening the start page on. */
   asked: NonNullable<TestResult["walletAsked"]>;
   video?: string;
+  phone?: string;
 }
 
 /** What is gone through line by line: a test, the setup or the reset. */
@@ -170,8 +171,17 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
     if (!stopped) await then?.(session);
   } finally {
     out.pageErrors = session.console.filter((c) => c.level === "pageerror").map((c) => c.text.split("\n")[0]!);
-    out.asked = [...new Set(session.wallet.requests().slice(asked).flatMap((r) => (r.kind === "other" ? [] : [r.kind])))];
-    out.video = (await session.close()).video;
+    out.asked = [
+      ...new Set(
+        session.wallet
+          .requests()
+          .slice(asked)
+          .flatMap((r) => (r.kind === "other" ? [] : [r.kind])),
+      ),
+    ];
+    const closed = await session.close();
+    out.video = closed.video;
+    out.phone = closed.phone;
   }
   return out;
 }
@@ -195,6 +205,7 @@ export async function runTest(env: Env, written: Test, opts: RunOptions): Promis
     walletAsked: walked.asked,
     rerun: false,
     video: walked.video,
+    ...(walked.phone ? { phone: walked.phone } : {}),
     durationMs: Date.now() - t0,
     costUsd: usd(env.costUsd() - cost0),
   };

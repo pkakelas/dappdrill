@@ -1,5 +1,5 @@
 import { DEFAULT_WALLET, formatFixedResponse, usesWallet, WALLET_NAME, WalletId } from "@dappdrill/core";
-import { accountOf, appTests, db, isMake, isOriginal, makes, rowWallet } from "@dappdrill/db";
+import { accountOf, appTests, db, isMake, isOriginal, makes, rowWallet, walletsOf } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import { X } from "lucide-react";
 import type { Metadata } from "next";
@@ -19,7 +19,6 @@ import { isHostVerified } from "@/lib/domains";
 import { timeAgo } from "@/lib/format";
 import { ownerHints } from "@/lib/hints";
 import { isCode } from "@/lib/lines";
-import { LISTED_FIRST } from "@/lib/wallets";
 import { can } from "@/lib/permissions";
 import { requireApp } from "@/lib/session";
 
@@ -69,7 +68,7 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
           signing: app.suite.signing,
           chains: app.settings.chains.filter((c) => !otherChains.includes(c)).map((c) => c.id),
           otherChains: otherChains.map((c) => ({ rpcUrl: c.rpcUrl, chainId: c.id })),
-          wallet: app.settings.wallets[0] ?? LISTED_FIRST,
+          wallets: walletsOf(app.settings),
           testWith: app.settings.testWith ?? [],
           copies,
           uses: originals.filter(usesWallet).length,

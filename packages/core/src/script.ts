@@ -93,11 +93,7 @@ export const Step = z.discriminatedUnion("kind", [
   z.object({
     ...base,
     kind: z.literal("expect"),
-    assert: z.discriminatedUnion("type", [
-      z.object({ type: z.literal("visible"), text: z.string() }),
-      z.object({ type: z.literal("not-visible"), text: z.string() }),
-      z.object({ type: z.literal("url"), contains: z.string() }),
-    ]),
+    assert: z.discriminatedUnion("type", [z.object({ type: z.literal("visible"), text: z.string() }), z.object({ type: z.literal("not-visible"), text: z.string() }), z.object({ type: z.literal("url"), contains: z.string() })]),
   }),
   /** Read the latest email in the test inbox and type the code it contains. */
   z.object({ ...base, kind: z.literal("email-code"), target: Locator }),
@@ -131,7 +127,14 @@ export type PhoneWalletId = z.infer<typeof PhoneWalletId>;
 export const WalletId = z.enum(["builtin", ...WalletProfileId.options, ...PhoneWalletId.options]);
 export type WalletId = z.infer<typeof WalletId>;
 
+/** A real wallet an app is tested with besides the DappDrill wallet: a brand's extension, or a wallet on a phone. */
+export const TestWithId = z.enum([...WalletProfileId.options, ...PhoneWalletId.options]);
+export type TestWithId = z.infer<typeof TestWithId>;
+
 export const isPhone = (wallet: WalletId): wallet is PhoneWalletId => (PhoneWalletId.options as string[]).includes(wallet);
+
+/** The name the DappDrill wallet goes by in an app whose users connect with these wallets: the first browser wallet among them. */
+export const brandOf = (wallets: readonly WalletId[]): WalletProfileId => wallets.find((w): w is WalletProfileId => WalletProfileId.safeParse(w).success) ?? "metamask";
 
 /** The kind of chain a wallet speaks. */
 export type Family = "evm" | "xrpl";
@@ -170,18 +173,29 @@ export function describeStep(step: Step): string {
   if (step.note) return step.note;
   const t = (l?: Locator) => (l ? (l.name ?? l.text ?? l.label ?? l.placeholder ?? l.near ?? l.testId ?? l.css ?? "element") : "page");
   switch (step.kind) {
-    case "goto": return `Open ${step.url}`;
-    case "reload": return "Reload the page";
-    case "click": return `Click "${t(step.target)}"${step.target.row ? ` in the row with "${step.target.row}"` : ""}`;
-    case "fill": return `Type "${step.value}" into "${t(step.target)}"`;
-    case "select": return `Choose "${step.value}" in "${t(step.target)}"`;
-    case "press": return `Press ${step.key}`;
-    case "wait": return step.until === "text" ? `Wait for "${step.text}"` : step.until === "ms" ? `Wait ${step.ms}ms` : "Wait for the page to settle";
-    case "wallet": return step.respond === "reject" ? "Reject in wallet" : "Approve in wallet";
-    case "refuse": return step.what === "connect" ? "Refuse the next connection in the wallet" : "Refuse the next network switch in the wallet";
+    case "goto":
+      return `Open ${step.url}`;
+    case "reload":
+      return "Reload the page";
+    case "click":
+      return `Click "${t(step.target)}"${step.target.row ? ` in the row with "${step.target.row}"` : ""}`;
+    case "fill":
+      return `Type "${step.value}" into "${t(step.target)}"`;
+    case "select":
+      return `Choose "${step.value}" in "${t(step.target)}"`;
+    case "press":
+      return `Press ${step.key}`;
+    case "wait":
+      return step.until === "text" ? `Wait for "${step.text}"` : step.until === "ms" ? `Wait ${step.ms}ms` : "Wait for the page to settle";
+    case "wallet":
+      return step.respond === "reject" ? "Reject in wallet" : "Approve in wallet";
+    case "refuse":
+      return step.what === "connect" ? "Refuse the next connection in the wallet" : "Refuse the next network switch in the wallet";
     case "expect":
       return step.assert.type === "url" ? `URL contains "${step.assert.contains}"` : step.assert.type === "visible" ? `See "${step.assert.text}"` : `Don't see "${step.assert.text}"`;
-    case "email-code": return `Enter the code from the test inbox into "${t(step.target)}"`;
-    case "scan": return step.target ? `Scan the code in "${t(step.target)}" with the phone` : "Scan the code on the page with the phone";
+    case "email-code":
+      return `Enter the code from the test inbox into "${t(step.target)}"`;
+    case "scan":
+      return step.target ? `Scan the code in "${t(step.target)}" with the phone` : "Scan the code on the page with the phone";
   }
 }

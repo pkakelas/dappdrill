@@ -37,7 +37,8 @@ targetOptions(
     .option("--file <path>", "the tests file to write, or to add to", TESTS_FILE)
     .option("--count <n>", "how many goals to make a test for (every goal the look lists, up to 20, unless said)")
     .option("--goal <text>", "make one test, for this goal, instead of looking")
-    .option("--start <path>", "with --goal: the page the test starts on"),
+    .option("--start <path>", "with --goal: the page the test starts on")
+    .option("--wallet <id>", "make the tests with a wallet on a phone (xaman), as tests of its own; DAPPDRILL_PHONES names the phones"),
 )
   .addHelpText("after", "\nExits 0 when a test was added to the file, 2 when none was.")
   .action(action((url: string, flags) => makeCommand(url, flags)));

@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { BrowserWindow, SiteLoading } from "@/components/site-preview";
 import { cx } from "@/components/ui";
 import { NotCode } from "./not-code";
+import { PhoneLog } from "./phone-log";
 import { StateMark, type TestState } from "./status";
 
 /** One line of the test as the run on screen left it, ready to draw. */
@@ -44,6 +45,7 @@ export function TestRunView({
   cleanup,
   video,
   poster,
+  phone,
   live,
   stale,
   pick,
@@ -57,6 +59,8 @@ export function TestRunView({
   cleanup?: Around;
   video?: string | null;
   poster?: string | null;
+  /** What the wallet on a phone showed during the run: its log, and the wallet's name. */
+  phone?: { src: string; name: string };
   /** While a run is on: the page it is on now, or null before it has one. */
   live?: { frame: string | null; queued: boolean };
   /** The lines were edited after this result. */
@@ -169,6 +173,7 @@ export function TestRunView({
           </div>
         )}
         {!live && !line && video && <p className="px-1 text-sm text-muted-foreground">The whole run. Pick a step to see the page at that point.</p>}
+        {!live && phone && <PhoneLog key={phone.src} {...phone} />}
       </aside>
     </div>
   );

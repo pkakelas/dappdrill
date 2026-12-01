@@ -62,11 +62,14 @@ and typing the passcode. Xaman blocks screenshots, but its accessibility tree ha
 
 ## The phone
 
-**Image.** `deploy/phone/` builds one container image. It has the emulator, the `android-35;google_apis;x86_64`
-system image (Play services, no Play Store), and the pinned APK of every phone wallet. When the container
-starts, it boots one emulator and runs `adb -a server` beside it on the internal network only. Docker can't
-build with KVM, so the wallets are prepared when the container first starts, and the phone's disk is kept in a
-volume (below) so the wallet carries on across restarts. A phone that loses its disk is prepared again.
+**Image.** `deploy/phone/` builds one container image: platform-tools, the emulator and the
+`android-35;google_apis;x86_64` system image (Play services, no Play Store), each a zip pinned by its sha1 in
+Google's repository. On first start it makes the AVD in the `phone` volume (`/data/avd`); then it runs
+`adb -a nodaemon server` on the compose network only and boots the emulator with no window and no snapshot.
+Docker can't build with KVM, so the wallets aren't in the image: `phone-prepare`, a one-shot of the worker
+image, runs `pnpm phone prepare xaman --if-needed` once the phone has booted. A prepared phone holds a line per
+wallet and version in `/data/local/tmp/dappdrill-prepared`, so a restart prepares nothing, and a phone that lost
+its disk, or a new pinned version, is prepared again. The worker image has the same adb (`ADB`).
 
 **Builds.** A phone wallet's APK is pinned by version and sha256 in its driver, as extensions are, and fetched
 from `DAPPDRILL_WALLET_BUILDS`. Play is the only place Xaman and MetaMask Mobile are published, so a pinned
@@ -226,6 +229,8 @@ that signs.
   which is `usesWallet` and the same family.
 - Database: no new column on `tests`. `makes.wallet`, the wallet a test is made with (null for the default).
   `AppSettings.testWith` takes phone wallets.
+- `Suite.wallets[w].apart`: a phone wallet of another family starts from nothing of the default's setup.
+- `TestResult.phone`: the phone's log of a run (`phone/<session>.json`, what the phone was asked and said).
 - `addCopies` copies only what `canCopy` allows. `setTestWith` unticking a phone wallet deletes its copies and
   its own tests alike, and Settings says how many of each before Save.
 
@@ -239,6 +244,8 @@ that signs.
   the user is ("comes with Xaman on their phone") and, when the wallet has copies, asks for what the copies
   don't already cover. Goals of the phone itself are fair game here: a QR code that expires, a sign-in refused
   on the phone, a second request after sign-in.
+- The web starts the look (`startLook`, a `makes` row with `wallet` and no goal) when Save or New app ticks a
+  phone wallet. A phone wallet's makes go one at a time, and its own tests get no copies.
 - Repairs need no change: a repair of a Xaman test is done with Xaman, by `byWallet`.
 
 ## Product
@@ -261,8 +268,12 @@ Each step ends with something that runs on its own.
    in a row with nobody at the phone. It holds three tests by hand: connecting shows the account, refusing in
    Xaman offers the wallets again, and the code expires after 5 minutes. Done 2026-12-01: 3/3 twice, 8 min a run.
 2. **In the product.** Core ids, `makes.wallet`, makes and the look with a phone wallet, the pool in the
-   worker, the phone service on the server, the tabs and chips, the phone's log. Done when ticking Xaman on the
-   Axelar app makes its own tests, and they pass on the server.
+   worker, the phone service on the server, the tabs and chips, the phone's log. Done when listing Xaman among the
+   Axelar app's wallets makes its own tests, and they pass on the server. Written 2026-12-01: all of it, with the phone
+   service in `deploy/compose.yml`; a Xaman test made on the Mac's phone. Deployed 2026-12-01 (the phone ready on
+   the server). Left: the check there, which needs an app on mainnet app.axelar.network: the testnet app has no
+   XRPL and no Xaman. An app lists the wallets its users connect with (New app and Settings), and a wallet on a
+   phone in the list gets its own tests.
 3. **The XRP Ledger.** `family`, `src/chain/xrpl.ts`, the XRPL seed, kept accounts, what Xaman's screen says
    about a signature, the review on it. Done when "Send XRP from the XRP Ledger" passes twice, on an account the
    owner funded.

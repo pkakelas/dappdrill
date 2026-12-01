@@ -19,7 +19,7 @@ import path from "node:path";
 import { parseArgs } from "node:util";
 import { OUTCOME_LABEL, type Test, type TestResult } from "@dappdrill/core";
 import { makeTest } from "../src/api.js";
-import { addToSuite, ownWalletOnly, fromCwd, loadTarget, outDir, printWritten, readFunds, readSuite, secs, TARGET_FLAGS, TARGET_USAGE, usd } from "./target.js";
+import { addToSuite, makeWith, fromCwd, loadTarget, outDir, printWritten, readFunds, readSuite, secs, TARGET_FLAGS, TARGET_USAGE, usd } from "./target.js";
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
@@ -32,7 +32,7 @@ if (!url || !suiteFile || !goal) {
 }
 
 const suitePath = fromCwd(suiteFile);
-ownWalletOnly(flags);
+const wallet = makeWith(flags);
 const suite = await readSuite(suitePath);
 const target = await loadTarget(url, flags);
 const out = outDir("made", url);
@@ -50,7 +50,7 @@ const fund =
 const at = () => `[${secs(Date.now() - t0).trim()}]`;
 // Each thing a model does in the browser is printed as it is done, under what the maker says.
 const made = await makeTest(
-  { target, suite, goal, startPath: flags.start, fund, suspicion, artifactsDir: out, headless: !flags.headed },
+  { target, suite, wallet, goal, startPath: flags.start, fund, suspicion, artifactsDir: out, headless: !flags.headed },
   (e) => {
     if (e.type === "did") console.log(`${at()}   ${e.text}`);
     // What went back to the funding key, and what couldn't.

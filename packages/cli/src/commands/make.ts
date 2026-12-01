@@ -1,8 +1,8 @@
 import { access } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { CONNECTED } from "@dappdrill/core";
+import { CONNECTED, DEFAULT_WALLET, familyOf, isPhone } from "@dappdrill/core";
 import { loadEngine } from "@dappdrill/engine/fake";
-import { TestsFile, UsageError, addToTests, loadTests, suiteOf } from "../files.js";
+import { TestsFile, UsageError, addToTests, loadTests, parseWallet, suiteOf } from "../files.js";
 import { buildTarget, type TargetFlags } from "./target.js";
 import { commandOn, dim, interruptSignal, secs, warnSink, yellow } from "./util.js";
 
@@ -11,6 +11,7 @@ export interface MakeFlags extends TargetFlags {
   count?: string;
   goal?: string;
   start?: string;
+  wallet?: string;
 }
 
 /** How a kept test stands. */
@@ -26,10 +27,18 @@ const NOT_PROVEN = "it didn't go the same way twice in a row.";
 export async function makeCommand(url: string, flags: MakeFlags): Promise<number> {
   const count = flags.count === undefined ? undefined : Number(flags.count);
   if (count !== undefined && (!Number.isInteger(count) || count < 1)) throw new UsageError(`Bad --count "${flags.count}": expected a whole number.`);
-  const known = await access(flags.file).then(() => true, () => false);
+  const known = await access(flags.file).then(
+    () => true,
+    () => false,
+  );
   // A new file starts with a user whose wallet is connected.
-  const file = known ? await loadTests(flags.file) : TestsFile.parse({ url, setup: CONNECTED });
-  const input = { artifactsDir: join(resolve(flags.out), "make"), headless: !flags.headed, signal: interruptSignal() };
+  const loaded = known ? await loadTests(flags.file) : TestsFile.parse({ url, setup: CONNECTED });
+  // A wallet on a phone gets tests of its own. One on another kind of chain starts from none of the default's setup.
+  const wallet = flags.wallet ? parseWallet(flags.wallet) : DEFAULT_WALLET;
+  if (wallet !== DEFAULT_WALLET && !isPhone(wallet)) throw new UsageError(`--wallet makes tests with a wallet on a phone. Tests with ${wallet} are copies of the DappDrill wallet's: make them, then run with --wallet ${wallet}.`);
+  const apart = familyOf(wallet) !== familyOf(DEFAULT_WALLET) && !loaded.wallets?.[wallet];
+  const file = apart ? { ...loaded, wallets: { ...loaded.wallets, [wallet]: { apart: true as const } } } : loaded;
+  const input = { artifactsDir: join(resolve(flags.out), "make"), headless: !flags.headed, signal: interruptSignal(), wallet };
   const engine = await loadEngine();
   const t0 = Date.now();
   let costUsd = 0;
@@ -43,10 +52,12 @@ export async function makeCommand(url: string, flags: MakeFlags): Promise<number
   // The file remembers the account the tests were made on, and never the key.
   const on = { account: target.account, fund: target.fund };
   const add = (more: Parameters<typeof addToTests>[2]) =>
-    (writing = writing.catch(() => {}).then(async () => {
-      inAll = (await addToTests(flags.file, { ...file, ...on }, { ...on, ...more })).tests.length;
-      kept += more.tests?.length ?? 0;
-    }));
+    (writing = writing
+      .catch(() => {})
+      .then(async () => {
+        inAll = (await addToTests(flags.file, { ...file, ...on }, { ...on, ...more })).tests.length;
+        kept += more.tests?.length ?? 0;
+      }));
 
   if (flags.goal) {
     console.log(`Making a test on ${url}: ${flags.goal}\n`);

@@ -72,6 +72,6 @@ describe("--wallet", () => {
   });
 
   it("names the wallets there are when it isn't one", () => {
-    expect(() => withWallet(suite, { wallet: "phantom" })).toThrow("--wallet phantom: it can be builtin, metamask, rabby, coinbase, trust.");
+    expect(() => withWallet(suite, { wallet: "phantom" })).toThrow("--wallet phantom: it can be builtin, metamask, rabby, coinbase, trust, xaman, metamask-mobile.");
   });
 });

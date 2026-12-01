@@ -1,15 +1,33 @@
 "use client";
 
-import { DEFAULT_WALLET, WALLET_NAME, WalletProfileId, type WalletId } from "@dappdrill/core";
+import { DEFAULT_WALLET, WALLET_NAME, WalletProfileId, type TestWithId, type WalletId } from "@dappdrill/core";
 import { Check } from "lucide-react";
 import { cx } from "@/components/ui";
 import { WalletIcon } from "@/components/web3-icons";
+import { PHONE_WALLETS } from "@/lib/wallets";
 
 /**
- * The wallets tests run with, as chips: the DappDrill wallet, which tests are made with and is always on, then each
- * real wallet, ticked in `also`. With `name`, each ticked wallet is posted under it.
+ * Wallets as chips, ticked in `also`: the browser wallets offered (`browser`, all of them unless told), then with
+ * `phones` the wallets on a phone on a row of their own. With `builtin` the DappDrill wallet comes first, always on:
+ * tests are made with it. With `name`, each ticked wallet is posted under it.
  */
-export function WalletChips({ also, onChange, disabled, name }: { also: ReadonlySet<WalletProfileId>; onChange: (next: ReadonlySet<WalletProfileId>) => void; disabled?: boolean; name?: string }) {
+export function WalletChips<W extends TestWithId>({
+  also,
+  onChange,
+  disabled,
+  name,
+  phones,
+  builtin = true,
+  browser = WalletProfileId.options,
+}: {
+  also: ReadonlySet<W>;
+  onChange: (next: ReadonlySet<W>) => void;
+  disabled?: boolean;
+  name?: string;
+  phones?: boolean;
+  builtin?: boolean;
+  browser?: readonly WalletProfileId[];
+}) {
   const chip = (w: WalletId, on: boolean, fixed: boolean) => (
     <label
       key={w}
@@ -30,8 +48,8 @@ export function WalletChips({ also, onChange, disabled, name }: { also: Readonly
         onChange={(e) => {
           if (fixed) return;
           const next = new Set(also);
-          if (e.target.checked) next.add(w as WalletProfileId);
-          else next.delete(w as WalletProfileId);
+          if (e.target.checked) next.add(w as W);
+          else next.delete(w as W);
           onChange(next);
         }}
       />
@@ -40,10 +58,20 @@ export function WalletChips({ also, onChange, disabled, name }: { also: Readonly
       {on && <Check className="size-3.5 text-muted-foreground" aria-hidden="true" />}
     </label>
   );
-  return (
+  const row = (
     <div className="flex flex-wrap gap-1.5">
-      {chip(DEFAULT_WALLET, true, true)}
-      {WalletProfileId.options.map((w) => chip(w, also.has(w), false))}
+      {builtin && chip(DEFAULT_WALLET, true, true)}
+      {browser.map((w) => chip(w, also.has(w as W), false))}
+    </div>
+  );
+  if (!phones) return row;
+  return (
+    <div className="flex flex-col gap-3">
+      {row}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="mr-1.5 text-sm text-muted-foreground">On a phone</span>
+        {PHONE_WALLETS.map((w) => chip(w, also.has(w as W), false))}
+      </div>
     </div>
   );
 }

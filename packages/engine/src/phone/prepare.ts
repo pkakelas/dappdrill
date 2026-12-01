@@ -21,7 +21,10 @@ const cacheOf = (driver: PhoneDriver) => buildCache(driver.id, driver.build);
 /** Copies the wallet's APKs off a phone that has the pinned version, and checks them. */
 export async function pull(driver: PhoneDriver, phone: Phone, log: (m: string) => void): Promise<string> {
   const { build } = driver;
-  const on = (await phone.shell(`pm path ${build.package}`)).split("\n").map((l) => l.trim().replace(/^package:/, "")).filter(Boolean);
+  const on = (await phone.shell(`pm path ${build.package}`))
+    .split("\n")
+    .map((l) => l.trim().replace(/^package:/, ""))
+    .filter(Boolean);
   if (!on.length) throw new Error(`The phone at ${phone.address} has no ${WALLET_NAME[driver.id]}: install ${build.version} from Play on it first.`);
   const version = (await phone.shell(`dumpsys package ${build.package}`)).match(/versionName=(\S+)/)?.[1];
   if (version !== build.version) throw new Error(`The phone has ${WALLET_NAME[driver.id]} ${version ?? "of no version"}; the driver is pinned to ${build.version}.`);
@@ -48,7 +51,8 @@ async function files(driver: PhoneDriver): Promise<string[]> {
     const at = path.join(dir, fileName(driver, file.name));
     if (!existsSync(at)) {
       const bytes = await fromBuilds(fileName(driver, file.name));
-      if (!bytes) throw new Error(`${WALLET_NAME[driver.id]} ${driver.build.version} isn't on this machine: run \`pnpm phone pull ${driver.id}\` with a phone that has it from Play, or set DAPPDRILL_WALLET_BUILDS to where ${fileName(driver, file.name)} is.`);
+      if (!bytes)
+        throw new Error(`${WALLET_NAME[driver.id]} ${driver.build.version} isn't on this machine: run \`pnpm phone pull ${driver.id}\` with a phone that has it from Play, or set DAPPDRILL_WALLET_BUILDS to where ${fileName(driver, file.name)} is.`);
       await writeFile(at, bytes);
     }
     const sum = sha256(await readFile(at));
@@ -69,7 +73,11 @@ async function unpackArm64(driver: PhoneDriver, phone: Phone, log: (m: string) =
   await phone.root();
   const pkg = driver.build.package;
   const libs = (await phone.shell(`dumpsys package ${pkg}`)).match(/legacyNativeLibraryDir=(\S+)/)?.[1];
-  const apk = (await phone.shell(`pm path ${pkg}`)).split("\n").find((l) => l.includes("base.apk"))?.replace(/^package:/, "").trim();
+  const apk = (await phone.shell(`pm path ${pkg}`))
+    .split("\n")
+    .find((l) => l.includes("base.apk"))
+    ?.replace(/^package:/, "")
+    .trim();
   if (!libs || !apk) throw new Error(`Couldn't find where ${pkg} is installed on the phone.`);
   const dir = `${libs}/arm64`;
   await phone.shell(
@@ -86,6 +94,17 @@ async function unpackArm64(driver: PhoneDriver, phone: Phone, log: (m: string) =
   await phone.shell(`am force-stop ${pkg}`);
 }
 
+/** Where a phone keeps which wallets were made ready on it, and at which version: a line each, `xaman 5.4.0`. */
+const PREPARED = "/data/local/tmp/dappdrill-prepared";
+const preparedLine = (driver: PhoneDriver) => `${driver.id} ${driver.build.version}`;
+
+/** True when the phone was made ready for this wallet at its pinned version, and the wallet is still on it. */
+export async function isPrepared(driver: PhoneDriver, phone: Phone): Promise<boolean> {
+  await phone.ready();
+  const done = (await phone.shell(`cat ${PREPARED} 2>/dev/null || true`)).split("\n").map((l) => l.trim());
+  return done.includes(preparedLine(driver)) && Boolean((await phone.shell(`pm path ${driver.build.package}`)).trim());
+}
+
 /** The phone ready for the wallet's tests. What the wallet held on it before is wiped, and so are the snapshots of it. */
 export async function prepare(driver: PhoneDriver, phone: Phone, log: (m: string) => void): Promise<void> {
   const t0 = Date.now();
@@ -98,6 +117,10 @@ export async function prepare(driver: PhoneDriver, phone: Phone, log: (m: string
   log("setting it up");
   await driver.open(phone, log).setUp();
   await phone.shell(`am force-stop ${driver.build.package}`);
-  for (const old of await phone.snapshots()) if (old === driver.id || old.startsWith(`${driver.id}-`)) await phone.drop(old);
+  // `adb emu` reaches the emulator's console on the adb client's own machine: a phone in another container has no
+  // console here, and no snapshots either (it boots with -no-snapshot).
+  const snapshots = await phone.snapshots().catch(() => []);
+  for (const old of snapshots) if (old === driver.id || old.startsWith(`${driver.id}-`)) await phone.drop(old);
+  await phone.shell(`(grep -v ${quoted(`^${driver.id} `)} ${PREPARED} 2>/dev/null; echo ${quoted(preparedLine(driver))}) > ${PREPARED}.new && mv ${PREPARED}.new ${PREPARED}`);
   log(`ready in ${Math.round((Date.now() - t0) / 1000)}s`);
 }

@@ -8,7 +8,7 @@
 import { z } from "zod";
 import { Fund } from "./run.js";
 import { SigningReview } from "./signing.js";
-import { DEFAULT_WALLET, Step, WALLET_NAME, WalletId, type WalletProfileId } from "./script.js";
+import { DEFAULT_WALLET, familyOf, Step, WALLET_NAME, WalletId, type WalletProfileId } from "./script.js";
 
 /** One thing done in the browser or the wallet: open, click, type, choose, press, wait, approve or reject. */
 export const BrowserAction = Step;
@@ -274,6 +274,16 @@ export const Start = z.object({
 });
 export type Start = z.infer<typeof Start>;
 
+/** Another wallet's start in the suite. */
+export const WalletStart = Start.extend({
+  /**
+   * Starts from none of the default's lines: the setup and reset are only its own, and there are none until one
+   * is made. A wallet on another kind of chain (Xaman on an EVM app), whose way in the default's lines don't know.
+   */
+  apart: z.literal(true).optional(),
+});
+export type WalletStart = z.infer<typeof WalletStart>;
+
 /** The tests of one app, and what is done once before them so each starts as a user who is already in. */
 export const Suite = Start.extend({
   /**
@@ -282,7 +292,7 @@ export const Suite = Start.extend({
    * the default one does. Read with startOf, written with withStart. Left out by every suite kept before there
    * were other wallets, so it has no default to rely on.
    */
-  wallets: z.partialRecord(WalletId, Start).optional(),
+  wallets: z.partialRecord(WalletId, WalletStart).optional(),
   notes: z.array(Note).default([]),
   /**
    * What may be approved in the wallet. "setup": only while setting up (signing in), nothing in a
@@ -299,6 +309,7 @@ type Starts = Pick<Suite, "setup" | "reset" | "wallets">;
 /** What the tests of this wallet start from: its own setup and reset, or the default wallet's where it has none. */
 export function startOf(suite: Starts, wallet: WalletId): Start {
   const own = wallet === DEFAULT_WALLET ? undefined : suite.wallets?.[wallet];
+  if (own?.apart) return { setup: own.setup, reset: own.reset };
   return { setup: own?.setup ?? suite.setup, reset: own?.reset ?? suite.reset };
 }
 
@@ -333,6 +344,14 @@ export function usesWallet(test: { name: string; steps: unknown[] }): boolean {
     if (s.do && /\b(dis)?connect/i.test(s.do)) return true;
     return asksSigned(s.expect);
   });
+}
+
+/**
+ * Whether a wallet gets a copy of this test: the test has to do with the wallet, and the wallet speaks its kind of
+ * chain. What another kind's wallet is tested with is made with it from the start.
+ */
+export function canCopy(test: { name: string; steps: unknown[]; wallet?: WalletId }, wallet: WalletId): boolean {
+  return usesWallet(test) && familyOf(wallet) === familyOf(walletOf(test));
 }
 
 function asksSigned(expect: unknown): boolean {
@@ -442,6 +461,8 @@ export const TestResult = z.object({
   /** Why the first run failed, when this is the second. */
   firstReason: z.string().optional(),
   video: z.string().optional(),
+  /** With a wallet on a phone: what the phone showed and what was done on it (phone/<session>.json), beside the video. */
+  phone: z.string().optional(),
   durationMs: z.number(),
   costUsd: z.number(),
 });

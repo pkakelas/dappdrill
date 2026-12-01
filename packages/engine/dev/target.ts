@@ -1,7 +1,7 @@
 /** What the dev commands share: the app's target from the command line, where results go, writing to a suite file and printing a line. */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { chainInfo, DrillTarget, sentence, Suite, WalletId, type Action, type ChainConfig, type Check, type Fund, type Note, type Test } from "@dappdrill/core";
+import { chainInfo, DrillTarget, PhoneWalletId, sentence, Suite, WalletId, type Action, type ChainConfig, type Check, type Fund, type Note, type Test } from "@dappdrill/core";
 
 /** The suite in a file, or `fresh` when there is no file yet. */
 export async function readSuite(file: string, fresh: unknown = {}): Promise<Suite> {
@@ -60,9 +60,15 @@ export function withWallet<S extends Pick<Suite, "tests">>(suite: S, flags: Pick
   return { ...suite, tests: suite.tests.map((t) => ({ ...t, wallet: wallet.data })) };
 }
 
-/** Looks and makes are done with DappDrill's own wallet: --wallet is for running and repairing the tests. */
-export function ownWalletOnly(flags: Pick<TargetFlags, "wallet">): void {
-  if (flags.wallet) throw new Error(`--wallet ${flags.wallet}: tests are made with DappDrill's own wallet. Run or repair them with another one (pnpm suite or pnpm repair with --wallet).`);
+/**
+ * The wallet a look or a make is done with: DappDrill's own, or with --wallet one on a phone, whose tests are its
+ * own. Tests with an extension are copies: --wallet is for running and repairing them.
+ */
+export function makeWith(flags: Pick<TargetFlags, "wallet">): PhoneWalletId | undefined {
+  if (!flags.wallet) return undefined;
+  const phone = PhoneWalletId.safeParse(flags.wallet);
+  if (!phone.success) throw new Error(`--wallet ${flags.wallet}: tests are made with DappDrill's own wallet or one on a phone (${PhoneWalletId.options.join(", ")}). Run or repair them with another one (pnpm suite or pnpm repair with --wallet).`);
+  return phone.data;
 }
 
 /**

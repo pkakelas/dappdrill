@@ -19,8 +19,13 @@ x-worker: &worker
     DATABASE_URL: postgres://dappdrill:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/dappdrill
     ARTIFACTS_DIR: /app/data/artifacts
     DAPPDRILL_ARTIFACTS_PORT: "8080"
+    # The phone below, for the tests with a wallet on a phone.
+    DAPPDRILL_PHONES: adb://phone:5037
+    # Where the pinned builds of the wallets on a phone are (prepare.ts): Play is the only place they are published.
+    DAPPDRILL_WALLET_BUILDS: /builds
   volumes:
     - artifacts:/app/data
+    - ${WALLET_BUILDS_DIR:-./builds}:/builds:ro
 
 services:
   # The database's TLS certificate, made once for ENGINE_DOMAIN and good for ten years. The web app checks the
@@ -107,6 +112,31 @@ services:
       default:
       edge: { aliases: [dappdrill-worker] }
 
+  # One Android phone, for the tests with a wallet on a phone (docs/plans/phone-wallets.md): 4 GB, about as much as
+  # three browsers. Its adb server is reached on the compose network only. Its disk is the `phone` volume: losing
+  # it means preparing the wallets again, as new installs.
+  phone:
+    <<: *logs
+    build: { context: phone }
+    image: dappdrill-phone
+    restart: unless-stopped
+    devices: ["/dev/kvm"]
+    environment:
+      PHONE_RAM_MB: ${PHONE_RAM_MB:-4096}
+      PHONE_CORES: ${PHONE_CORES:-4}
+    volumes:
+      - phone:/data
+
+  # Sets up each wallet on the phone the first time it boots, or when a wallet's pinned version changes, then exits.
+  # A wallet that is set up already is left as it is: setting it up again wipes it.
+  phone-prepare:
+    <<: *worker
+    restart: "no"
+    entrypoint: ["tini", "--"]
+    command: ["corepack", "pnpm", "phone", "prepare", "xaman", "--if-needed"]
+    depends_on:
+      phone: { condition: service_healthy }
+
   # Every day: a dump of the database (the last 14 kept, in BACKUPS_DIR), and the artifacts of runs and makes
   # older than ARTIFACTS_KEEP_DAYS deleted. Their results stay; only the videos, screenshots and traces go.
   nightly:
@@ -137,6 +167,7 @@ networks:
     external: true
 
 volumes:
+  phone:
   pgdata:
   dbcerts:
   artifacts:

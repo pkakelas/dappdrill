@@ -1,4 +1,4 @@
-import type { Action, ChainConfig, Check, DrillTarget, Fault, FixedResponse, Fund, GoalDetail, MakeState, Outcome, RunValue, SuiteSettings, TestResult, WalletId, WalletProfileId } from "@dappdrill/core";
+import type { Action, ChainConfig, Check, DrillTarget, Fault, FixedResponse, Fund, GoalDetail, MakeState, Outcome, RunValue, SuiteSettings, TestResult, TestWithId, WalletId, WalletProfileId } from "@dappdrill/core";
 import { type AnyPgColumn, boolean, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { organization, user } from "./auth.js";
 
@@ -46,13 +46,18 @@ export const integrations = pgTable(
 // ---------------------------------------------------------------- apps
 
 export interface AppSettings {
-  /** The first is the name the DappDrill wallet goes by in the app's wallet list (`DrillTarget.wallets`). */
-  wallets: WalletProfileId[];
   /**
-   * The real wallets the app's tests run with too: each test that has to do with the wallet (`usesWallet`) is
-   * copied for each, a test kept later too. The DappDrill wallet, which tests are made with, isn't listed.
+   * The wallets the app's users connect with, at least one (`DrillTarget.wallets`). The DappDrill wallet goes by the
+   * first browser wallet among them (`brandOf`). Saved before phone wallets could be listed, it held the brand alone:
+   * read it with `walletsOf`.
    */
-  testWith?: WalletProfileId[];
+  wallets: TestWithId[];
+  /**
+   * The real wallets the app's tests run with too, of those in `wallets`: each test that has to do with the wallet and
+   * is on its kind of chain (`canCopy`) is copied for each, a test kept later too. A wallet on a phone in the list is
+   * always here, and gets tests of its own, made with it. The DappDrill wallet, which tests are made with, isn't listed.
+   */
+  testWith?: TestWithId[];
   /** Empty = auto-detect. */
   chains: ChainConfig[];
   /**
@@ -157,6 +162,8 @@ export const makes = pgTable(
     goal: text("goal"),
     /** How many of the look's goals get a test. */
     count: integer("count").notNull().default(10),
+    /** The wallet the look and the tests are made with. Null: the default one, DappDrill's own. */
+    wallet: text("wallet").$type<WalletId>(),
     /** Everything the app page draws of it. */
     state: jsonb("state").$type<MakeState & { repair?: RepairState }>().notNull().default({ stage: "looking", goals: [] }),
     costUsd: real("cost_usd").notNull().default(0),

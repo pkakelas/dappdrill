@@ -17,3 +17,4 @@ fixtures/harbor-vault/broadcast
 .DS_Store
 .pnpm.lock
 *.tsbuildinfo
+deploy/builds

@@ -61,7 +61,13 @@ async function family(test: TestRow): Promise<{ rows: TestRow[]; words: Map<stri
     rows.map((t) => {
       const read = readTest(latest.get(t.id), settled.get(t.id));
       const stands = standsAs(t, read, settled.get(t.id));
-      const word: StatusWord = read.active ? { label: readLabel(read), mark: read.mark } : stands === "repair" ? { label: "Needs repair", mark: "repair" } : stands === "bug" ? { label: "Bug found", mark: "failed" } : { label: readLabel(read), mark: read.mark };
+      const word: StatusWord = read.active
+        ? { label: readLabel(read), mark: read.mark }
+        : stands === "repair"
+          ? { label: "Needs repair", mark: "repair" }
+          : stands === "bug"
+            ? { label: "Bug found", mark: "failed" }
+            : { label: readLabel(read), mark: read.mark };
       return [t.id, word];
     }),
   );
@@ -87,7 +93,13 @@ export default async function TestPage({ params, searchParams }: { params: Promi
   const { appId, testId } = await params;
   const { run: runParam, edit } = await searchParams;
   const { test, app } = await load(appId, testId);
-  const newest = (which: SQL | undefined, n: number) => db().select().from(testRuns).where(and(eq(testRuns.testId, test.id), which)).orderBy(desc(testRuns.createdAt)).limit(n);
+  const newest = (which: SQL | undefined, n: number) =>
+    db()
+      .select()
+      .from(testRuns)
+      .where(and(eq(testRuns.testId, test.id), which))
+      .orderBy(desc(testRuns.createdAt))
+      .limit(n);
   const [history, [elsewhere], [picked], [repair], kin] = await Promise.all([
     // How the test stands, and its row of results, read the runs on the app's own URL.
     newest(onOwnUrl, 15),
@@ -368,6 +380,7 @@ export default async function TestPage({ params, searchParams }: { params: Promi
             cleanup={around("c", spec.cleanup, result?.cleanup, url)}
             video={running ? null : url(result?.video)}
             poster={url(result?.steps.findLast((s) => s.screenshot)?.screenshot)}
+            phone={!running && result?.phone ? { src: url(result.phone)!, name: WALLET_NAME[wallet] } : undefined}
             live={
               state.active && run?.id === latest?.id
                 ? {

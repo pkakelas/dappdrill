@@ -92,6 +92,28 @@ the server. Environment variables:
 
 Leave `DAPPDRILL_DEV` unset. Vercel's Hobby plan is for non-commercial use; with paying clients it is Pro.
 
+## The phone
+
+Tests with a wallet on a phone (Xaman) run on the `phone` service: an Android emulator with `/dev/kvm`, whose adb
+server the worker reaches as `adb://phone:5037`. The server needs KVM (`ls /dev/kvm`) and 4 GB for it.
+
+The wallets' builds come from Play only, so they are put on the server by hand, once per pinned version, under the
+names their drivers give them (`pnpm phone pull xaman` makes one from a phone that has it):
+
+```bash
+mkdir -p /opt/dappdrill/deploy/builds
+scp xaman-5.4.0-base.apk bigsassman:/opt/dappdrill/deploy/builds/
+```
+
+`phone-prepare` sets each wallet up on the phone the first time it boots and exits; a wallet that is set up is left
+as it is. The phone's disk is the `phone` volume: Xaman counts its calls to its server, so a phone is never put
+back to an earlier state, and deleting the volume means setting the wallets up again, as new installs.
+
+```bash
+docker compose logs phone-prepare         # what the set-up did
+docker compose exec phone adb devices     # the emulator, once it has booted (about a minute)
+```
+
 ## Moving to another server
 
 Nothing on Vercel changes: copy the repo, `deploy/.env` and the `pgdata`, `dbcerts` and `artifacts` volumes (with

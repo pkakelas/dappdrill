@@ -86,10 +86,12 @@ that holds nothing). New accounts paid by a key are made from that key and an id
 
 Wallets: a test runs with the wallet its `wallet` names (`WalletId` in core): `builtin`, the DappDrill wallet, when it
 names none, or a brand (`metamask`, `rabby`, `coinbase`, `trust`), which is that brand's real extension. Tests are made
-with the DappDrill wallet, and the app's settings say which brand it is listed as in the app. To test with another
+with the DappDrill wallet. An app's settings list the wallets its users connect with (`AppSettings.wallets`, at least one,
+ticked on New app and in Settings; `walletsOf` reads an app saved before the list), and the DappDrill wallet goes by the
+first browser wallet among them (`brandOf`); the look is told the list. To test with another
 wallet a test is copied (`addCopies` in db; `tests.wallet`, and `tests.variant_of` pointing at the original, one copy
 per wallet): the copy has its own steps, results and repairs, and shares its original's name and group. The wallets an
-app is tested with (`AppSettings.testWith`, ticked on New app and in Settings) get a copy of each test that has to do with
+app is tested with (`AppSettings.testWith`: the listed browser wallets ticked under "Tests run with", and every listed wallet on a phone) get a copy of each test that has to do with
 the wallet (`usesWallet` in core), a test kept later too; unticking one deletes its copies (`setTestWith` in db). A wallet that
 gets into the app another way than the default has a setup and reset of its own in `Suite.wallets` (read with
 `startOf`, written with `withStart`); it starts unrecorded, so the first run of its copies ends Couldn't verify and the

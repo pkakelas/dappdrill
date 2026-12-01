@@ -1,4 +1,4 @@
-import { chainInfo, chainName, DEFAULT_WALLET, formatUnitsPlain, WALLET_NAME, WalletId, type ChainConfig, usesWallet } from "@dappdrill/core";
+import { brandOf, chainInfo, chainName, DEFAULT_WALLET, formatUnitsPlain, WALLET_NAME, WalletId, type ChainConfig, usesWallet } from "@dappdrill/core";
 import { accountOf, appTests, db, latestRuns, makes, recentOutcomes, rowWallet, settledRuns } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
@@ -262,7 +262,7 @@ export default async function AppPage({ params, searchParams }: { params: Promis
             add={<AddTest appId={appId} starts={startChoices(app)} wallets={[...wallets, ...(app.settings.testWith ?? [])]} groups={[...new Set(tests.flatMap((t) => (t.group ? [t.group] : [])))].sort((a, b) => a.localeCompare(b))} box />}
           />
         ) : (
-          !make && <Start appId={appId} url={app.url} site={(await readSite(app.url)) ?? { url: app.url, framable: false }} wallet={app.settings.wallets[0]} chainId={chain?.id} canMake={manage} starts={startChoices(app)} />
+          !make && <Start appId={appId} url={app.url} site={(await readSite(app.url)) ?? { url: app.url, framable: false }} wallet={brandOf(app.settings.wallets)} chainId={chain?.id} canMake={manage} starts={startChoices(app)} />
         )}
       </div>
     </div>
