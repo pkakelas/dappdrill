@@ -1,10 +1,11 @@
 /**
  * What the MCP tools hand a coding agent: the app's rows said the way the pages say them (Passed, Failed, Couldn't
- * verify), small enough to read in one go. No key, header or setting is in any of them.
+ * verify), small enough to read in one go. No key or header is in any of them, and of an app's settings only how its
+ * tests start (the account, what it is paid, the chains, the wallets).
  */
 import "server-only";
-import { isCode, sentence, VERDICT_LABEL, type Action, type Check, type LineResult, type TestResult } from "@dappdrill/core";
-import { appTests, apps, db, latestRuns, makes, member, organization, rowWallet, settledRuns, testRuns, tests, type TestRow, type TestRunRow } from "@dappdrill/db";
+import { chainName, DEFAULT_WALLET, fundText, isCode, sentence, VERDICT_LABEL, type Action, type Check, type Fund, type LineResult, type TestResult } from "@dappdrill/core";
+import { accountOf, appTests, apps, db, latestRuns, makes, member, organization, rowWallet, settledRuns, testRuns, tests, type TestRow, type TestRunRow } from "@dappdrill/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { readLabel, readTest, STATE_LABEL } from "@/components/tests/status";
 import { remoteArtifact } from "../artifact-store";
@@ -28,6 +29,35 @@ function file(batchId: string, path: string | undefined): string | undefined {
 
 // ---------------------------------------------------------------- apps and tests
 
+const fundOf = (f: Fund) => ({ chainId: f.chainId, token: f.token, amount: f.amount, says: fundText(f) });
+
+/**
+ * How an app's tests start, for an agent to choose what a test is made with: the account, what a new one is paid,
+ * the chains and the wallets. It says whether there is a key that pays, never the key, and a chain by its name, not
+ * its RPC (an address that may hold a key of its own).
+ */
+function testedAs(app: App) {
+  const account = accountOf(app);
+  const chains = (app.settings.chains.length ? app.settings.chains : app.chains).filter((c) => !c.fallback);
+  return {
+    /** new: every test starts on an account of its own. kept: all tests run as one account, put back before each. */
+    account,
+    newAccountGets: account === "new" ? (app.settings.fund ?? []).map(fundOf) : undefined,
+    /** Without a key that pays new accounts, a test's account can only start with nothing. */
+    canPayNewAccounts: account === "new" ? Boolean(app.liveKeyEnc) : undefined,
+    chains: chains.map((c) => ({ chainId: c.id, name: c.name ?? chainName(c.id) })),
+    wallets: {
+      /** Tests are made with the DappDrill wallet, which the app lists under this brand's name. */
+      madeWith: DEFAULT_WALLET,
+      listedAs: app.settings.wallets[0] ?? "metamask",
+      /** The real extensions a kept test is copied for, when it has to do with the wallet. */
+      alsoTestedWith: app.settings.testWith ?? [],
+    },
+    /** The owner's note on how funds for testing are had. */
+    gettingFunds: app.settings.funding || undefined,
+  };
+}
+
 /** Every app of every organization the user is in, with how its tests stand. */
 export async function appsView(userId: string) {
   const rows = await db()
@@ -48,6 +78,7 @@ export async function appsView(userId: string) {
         url: app.url,
         organization: org,
         tests: { total: ids.length, passed: n("passed"), failed: n("failed"), couldntVerify: n("unverified"), notRunYet: n("never"), runningNow: reads.filter((r) => r.active).length },
+        testedAs: testedAs(app),
         page: link(`/apps/${app.id}`),
       };
     }),
@@ -80,7 +111,7 @@ export async function testsView(app: App) {
   const rows = await appTests(db(), app.id);
   const ids = rows.map((t) => t.id);
   const [latest, settled] = await Promise.all([latestRuns(db(), ids), settledRuns(db(), ids)]);
-  return { app: { appId: app.id, name: app.name, url: app.url }, tests: rows.map((t) => testLine(t, latest.get(t.id), settled.get(t.id))) };
+  return { app: { appId: app.id, name: app.name, url: app.url, testedAs: testedAs(app) }, tests: rows.map((t) => testLine(t, latest.get(t.id), settled.get(t.id))) };
 }
 
 const lineOf = (l: Action | Check) => ({ type: l.type, says: sentence(l), code: isCode(l) });
@@ -92,6 +123,8 @@ export async function testView(t: TestRow) {
     ...testLine(t, latest.get(t.id), settled.get(t.id)),
     goal: t.goal,
     startsAt: t.startPath,
+    /** What its own new account is sent on top of what the app sends every new account. None listed: nothing at all. Left out: what the app sends. */
+    startsWith: t.fund?.map(fundOf),
     lines: t.steps.map(lineOf),
     copyOf: t.variantOf ?? undefined,
     page: link(`/apps/${t.appId}/tests/${t.id}`),
@@ -224,6 +257,9 @@ export function jobView(job: MakeRow) {
     ...base,
     /** The one goal a test is being made for. With none, the app is looked over and a test made for each goal found. */
     goal: job.goal ?? undefined,
+    /** What make_test was told for this one test: what its account starts with, and the wallets it is copied for once kept. */
+    startsWith: job.state.fund?.map(fundOf),
+    copiesFor: job.state.wallets,
     stage: job.state.stage,
     goals: job.state.goals.map((g) => ({
       goal: g.goal,

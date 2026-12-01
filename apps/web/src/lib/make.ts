@@ -1,8 +1,9 @@
 import "server-only";
 import { MakeState, newId, type Fund, type GoalDetail, type WalletProfileId } from "@dappdrill/core";
-import { db, isMake, makes } from "@dappdrill/db";
+import { accountOf, db, isMake, makes, type apps } from "@dappdrill/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
+import { NO_PAYER, readFund, type FundRow } from "./funds";
 import { enqueue } from "./jobs";
 import { looksLikeKey } from "./secrets";
 
@@ -20,6 +21,18 @@ export function readGoal(text: string): { goal: string } | { error: string } {
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "The goal couldn't be read." };
   if (looksLikeKey(parsed.data)) return { error: "That looks like a private key. Take it out: this text isn't encrypted." };
   return { goal: parsed.data };
+}
+
+/**
+ * What a test's new account starts with, as its forms send it: nothing said (null) is what the app sends every
+ * new account, no rows is an account that holds nothing. Only an app on new accounts with a key to pay from can say.
+ */
+export function startsWith(app: typeof apps.$inferSelect, rows: FundRow[] | null | undefined): { fund?: Fund[] } | { error: string } {
+  if (!rows || accountOf(app) !== "new") return {};
+  const fund = readFund(rows.slice(0, 8), { zero: true });
+  if ("error" in fund) return fund;
+  if (fund.length > 0 && !app.liveKeyEnc) return { error: NO_PAYER };
+  return { fund };
 }
 
 export const MAKE_BUSY = "Tests are being made for this app already. Add this one when that's done.";

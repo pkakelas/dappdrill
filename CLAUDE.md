@@ -115,6 +115,8 @@ through our own Better Auth as an OAuth server (`mcp`, `jwt` and `cimd` plugins 
 `packages/db/src/schema/oauth.ts`, the question put to the user on `/consent`), and a token stands for that user in
 every organization they belong to. The tools call the same functions as the server actions (`lib/runs.ts`,
 `lib/make.ts`) and find every app through `appFor(userId, appId)`; none changes a setting, reads a key or deletes.
+A test it has made can be given what the form gives one: the wallets it is copied for and what its new account starts
+with, and an app's listing says how its tests start (`testedAs`: the account, what it is paid, the chains, the wallets).
 A run asked against another deploy goes only to the app's own host or one its organization has verified.
 
 ## Rules

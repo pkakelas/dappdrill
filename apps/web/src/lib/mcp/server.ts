@@ -5,13 +5,15 @@
  * app reads the same as one that doesn't exist.
  */
 import "server-only";
-import { db, makes, testRuns, tests } from "@dappdrill/db";
+import { DEFAULT_WALLET, fundsFor, fundText, WalletProfileId } from "@dappdrill/core";
+import { accountOf, db, makes, testRuns, tests } from "@dappdrill/db";
 import { createMcpHandler, McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { hostOf, isHostVerified } from "../domains";
 import { env } from "../env";
-import { Group, readGoal, startMake } from "../make";
+import { NO_PAYER } from "../funds";
+import { Group, readGoal, startMake, startsWith } from "../make";
 import { allTestIds, deployOf, startRepair, startRun, stopRuns } from "../runs";
 import { appFor } from "../session";
 import { appsView, jobGoing, jobView, resultView, runGoing, runView, testsView, testView } from "./views";
@@ -24,7 +26,9 @@ After changing an app's frontend: list_apps to find the app, run_tests (with the
 - Couldn't verify with needsRepair: the page changed so that the recorded steps no longer fit (a renamed button, a moved field). If the change was meant, repair_tests writes the test again; if not, it is a regression.
 - bugFound on a test: it was kept because it fails on a fault of the app, and passes once that is fixed.
 
-make_test and repair_tests work with models and take minutes: start one, then ask get_job. A run uses no model.`;
+make_test and repair_tests work with models and take minutes: start one, then ask get_job. A run uses no model.
+
+How an app's tests start is under testedAs in list_apps and list_tests: whether each test gets a new account (and what it is paid, on which chains) or all share one kept account, and which wallets the tests run with. A test is made with the DappDrill wallet (builtin); make_test can say which real wallet extensions (metamask, rabby, coinbase, trust) get a copy of it, and what its own new account starts with. Those are choices for one test: nothing here changes an app's settings.`;
 
 const say = (view: unknown): CallToolResult => ({ content: [{ type: "text", text: JSON.stringify(view, null, 2) }] });
 const no = (why: string): CallToolResult => ({ content: [{ type: "text", text: why }], isError: true });
@@ -227,23 +231,63 @@ function serverFor(userId: string): McpServer {
     {
       title: "Make a test from a goal",
       description:
-        'Has a test written for one thing a user does in the app. It is done once in a real browser, written as code, and kept once it goes the same way twice in a row. This works with models and takes several minutes; makes on an app go one at a time, so it may wait its turn. Returns a job id for get_job. Say the goal as a user would: what they do and what they should see ("Deposit 0.01 ETH into the vault and see the balance go up by it"). Put no key or password in it.',
+        'Has a test written for one thing a user does in the app. It is done once in a real browser, written as code, and kept once it goes the same way twice in a row. This works with models and takes several minutes; makes on an app go one at a time, so it may wait its turn. Returns a job id for get_job. Say the goal as a user would: what they do and what they should see ("Deposit 0.01 ETH into the vault and see the balance go up by it"). Put no key or password in it. `wallets` chooses the real wallets it runs with too, and `startsWith` what its account holds when it starts; with neither, the app\'s own choices are used.',
       inputSchema: z.object({
         appId: z.string(),
         goal: z.string().describe("What a user does and what they should see, in a sentence or two."),
         group: z.string().optional().describe('The heading the test is listed under with the tests like it ("Bridging ETH"). list_tests shows the groups in use.'),
+        wallets: z
+          .array(WalletProfileId)
+          .max(WalletProfileId.options.length)
+          .optional()
+          .describe(
+            "The real wallet extensions the test runs with too, a copy of it for each once it is kept. The test is always made with the DappDrill wallet (builtin) and runs with it. Leave out for the wallets the app is tested with (testedAs.wallets.alsoTestedWith in list_tests), which get a copy only if the test has to do with the wallet. An empty list: the DappDrill wallet alone.",
+          ),
+        startsWith: z
+          .array(
+            z.object({
+              chainId: z.number().int().describe("The chain the amount is on (testedAs.chains in list_tests)."),
+              token: z.string().optional().describe("An ERC-20 by its contract address. Leave out for the chain's own coin."),
+              amount: z.union([z.string(), z.number()]).describe('How much, in whole units ("0.05", "100"). "0" leaves out something the app sends every new account.'),
+            }),
+          )
+          .max(8)
+          .optional()
+          .describe(
+            "What this test's new account holds when it starts, paid from the app's funding key: added to what the app sends every new account (testedAs.newAccountGets in list_tests), and for a token both name, this amount instead. An empty list: an account that holds nothing. Leave out for what the app sends. Only for an app whose tests each get a new account.",
+          ),
       }),
       annotations: WRITES,
     },
-    async ({ appId, goal, group }) => {
+    async ({ appId, goal, group, wallets, startsWith: starts }) => {
       const app = await myApp(appId);
       if (!app) return no(NO_APP);
       const parsed = readGoal(goal);
       if ("error" in parsed) return no(parsed.error);
       const under = Group.safeParse(group ?? "");
       if (!under.success) return no(under.error.issues[0]?.message ?? "The group's name couldn't be read.");
-      const jobId = await startMake(appId, userId, parsed.goal, undefined, under.data || undefined);
-      return say({ jobId, next: "get_job with this jobId and waitSeconds, until done is true. It takes several minutes.", page: `${env.appUrl}/apps/${appId}` });
+      // A form leaves the rows out on a kept account. An agent that names them is told why they say nothing there.
+      if (starts && accountOf(app) !== "new") return no("This app's tests all run as one kept account, which holds what it holds: leave startsWith out.");
+      const own = startsWith(app, starts && starts.map((s) => ({ chainId: s.chainId, token: s.token ?? "", amount: String(s.amount) })));
+      if ("error" in own)
+        return no(own.error === NO_PAYER ? "This app has no key that pays its new accounts, so a test's account can only start with nothing: leave startsWith out, or give an empty list. The key is added in the app's settings." : own.error);
+      const also = wallets && [...new Set(wallets)];
+      const jobId = await startMake(appId, userId, parsed.goal, own.fund, under.data || undefined, undefined, also);
+      return say({
+        jobId,
+        madeWith: DEFAULT_WALLET,
+        // Named here, each gets a copy. Left to the app, only a test that has to do with the wallet is copied.
+        copiesFor: also ?? app.settings.testWith ?? [],
+        copies: also ? undefined : app.settings.testWith?.length ? "Made only if the test has to do with the wallet." : undefined,
+        accountStartsWith:
+          accountOf(app) === "new"
+            ? fundsFor(app.settings.fund ?? [], own.fund)
+                .map(fundText)
+                .join(" and ") || "Nothing."
+            : "The kept account, as it is.",
+        next: "get_job with this jobId and waitSeconds, until done is true. It takes several minutes.",
+        page: `${env.appUrl}/apps/${appId}`,
+      });
     },
   );
 

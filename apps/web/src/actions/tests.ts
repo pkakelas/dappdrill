@@ -1,13 +1,13 @@
 "use server";
 
-import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletId, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
-import { accountOf, addCopies, addTest, db, makes, nameTests, rowWallet, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type RunStatus } from "@dappdrill/db";
+import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletId, WalletProfileId, type Action, type Check } from "@dappdrill/core";
+import { addCopies, addTest, db, makes, nameTests, rowWallet, takeOriginalSteps, testOf, testRuns, tests, touched, type RunStatus } from "@dappdrill/db";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { NO_PAYER, readFund, type FundRow } from "@/lib/funds";
-import { Group, MAKE_BUSY, readGoal, startMake } from "@/lib/make";
+import type { FundRow } from "@/lib/funds";
+import { Group, MAKE_BUSY, readGoal, startMake, startsWith } from "@/lib/make";
 import { allTestIds, deployOf, startRepair, startRun, stopRuns } from "@/lib/runs";
 import { looksLikeKey } from "@/lib/secrets";
 import { requireApp } from "@/lib/session";
@@ -119,18 +119,6 @@ async function dismissGoal(appId: string, { makeId, index }: GoalRef) {
   if (!make || !goal || goal.status !== "not-kept" || make.status === "queued" || make.status === "running") return;
   goal.dismissed = true;
   await db().update(makes).set({ state: make.state }).where(eq(makes.id, makeId));
-}
-
-/**
- * What a test's new account starts with, as its forms send it: nothing said (null) is what the app sends every
- * new account, no rows is an account that holds nothing. Only an app on new accounts with a key to pay from can say.
- */
-function startsWith(app: typeof apps.$inferSelect, rows: FundRow[] | null | undefined): { fund?: Fund[] } | { error: string } {
-  if (!rows || accountOf(app) !== "new") return {};
-  const fund = readFund(rows.slice(0, 8), { zero: true });
-  if ("error" in fund) return fund;
-  if (fund.length > 0 && !app.liveKeyEnc) return { error: NO_PAYER };
-  return { fund };
 }
 
 /**
