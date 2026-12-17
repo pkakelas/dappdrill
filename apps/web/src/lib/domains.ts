@@ -1,6 +1,7 @@
 import "server-only";
 import { resolveTxt } from "node:dns/promises";
 import { db, domains } from "@dappdrill/db";
+import { openFetch } from "@dappdrill/net";
 import { and, eq, isNotNull } from "drizzle-orm";
 import { env } from "./env";
 
@@ -26,7 +27,7 @@ export const HOST_RE = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-
 export async function checkDomain(host: string, token: string): Promise<"file" | "dns" | null> {
   if (!HOST_RE.test(host)) return null;
   try {
-    const res = await fetch(`https://${host}/.well-known/dappdrill.txt`, {
+    const res = await openFetch(`https://${host}/.well-known/dappdrill.txt`, {
       redirect: "error",
       signal: AbortSignal.timeout(8000),
       cache: "no-store",

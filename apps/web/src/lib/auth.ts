@@ -1,6 +1,7 @@
 import "server-only";
 import { account, db, invitation, member, organization, session, user, verification } from "@dappdrill/db";
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { organization as organizations } from "better-auth/plugins/organization";
@@ -28,6 +29,13 @@ export const auth = betterAuth({
   socialProviders: env.googleEnabled
     ? { google: { clientId: process.env.GOOGLE_CLIENT_ID!, clientSecret: process.env.GOOGLE_CLIENT_SECRET! } }
     : {},
+  hooks: {
+    // Where an OAuth client wants to hear of a sign-out: our server would call that address, only its spelling having been checked.
+    before: createAuthMiddleware(async (ctx) => {
+      if (ctx.body?.backchannel_logout_uri !== undefined || ctx.body?.update?.backchannel_logout_uri !== undefined)
+        throw new APIError("BAD_REQUEST", { error: "invalid_client_metadata", error_description: "Back-channel logout isn't supported." });
+    }),
+  },
   databaseHooks: {
     // Everyone starts with an organization of their own, invited or not.
     user: { create: { after: async (u) => void (await provisionOrganization(u.id, personalOrgName(u))) } },

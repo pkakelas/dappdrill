@@ -99,7 +99,7 @@ export function NewAppForm({ orgId, children }: { orgId: string; children: React
                   />
                   {(looking || open) && <InputGroupAddon align="inline-end">{looking ? <Spinner /> : <Check className="animate-in duration-300 zoom-in-50" />}</InputGroupAddon>}
                 </InputGroup>
-                <FieldDescription className={cn(missed && "animate-in duration-200 fade-in-0")}>{missed ? "We couldn't reach this site from here. You can still add it." : "We find the chains your app uses as we explore it."}</FieldDescription>
+                <FieldDescription className={cn(missed && "animate-in duration-200 fade-in-0")}>{missed ?? "We find the chains your app uses as we explore it."}</FieldDescription>
               </Field>
 
               {!wide && (

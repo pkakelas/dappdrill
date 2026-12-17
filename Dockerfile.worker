@@ -39,6 +39,7 @@ COPY --chown=node:node packages/cli/package.json packages/cli/
 COPY --chown=node:node packages/core/package.json packages/core/
 COPY --chown=node:node packages/db/package.json packages/db/
 COPY --chown=node:node packages/engine/package.json packages/engine/
+COPY --chown=node:node packages/net/package.json packages/net/
 RUN corepack pnpm install --frozen-lockfile
 
 # Chromium for both launchers (launch.ts): Playwright's, and Patchright's for DAPPDRILL_STEALTH. Their system

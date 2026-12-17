@@ -2,6 +2,7 @@
 
 import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletId, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
 import { accountOf, addCopies, addTest, appTests, db, makes, nameTests, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type RunStatus, type Trigger } from "@dappdrill/db";
+import { refusalFor } from "@dappdrill/net";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -78,6 +79,8 @@ export async function runAgainstUrlAction(appId: string, url: string, testIds?: 
   const { app } = await requireApp(appId);
   const parsed = DeployUrl.safeParse(url);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message };
+  const refused = await refusalFor(parsed.data);
+  if (refused) return { error: refused };
   const elsewhere = new URL(parsed.data).href === new URL(app.url).href ? undefined : parsed.data;
   const all = await allIds(appId);
   const batchId = await run(appId, testIds ? all.filter((id) => testIds.includes(id)) : all, "manual", elsewhere);

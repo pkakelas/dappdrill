@@ -516,6 +516,8 @@ export function withRecordings(test: Test, result: TestResult): Test {
 export function urlOnApp(path: string, appUrl: string): string {
   const app = new URL(appUrl);
   const url = new URL(path, app);
+  // A path a model or a suite file gave could name a file of this machine instead.
+  if (!/^https?:$/.test(url.protocol)) throw new Error(`${path} isn't a page of the app`);
   if (!url.search && url.origin === app.origin) url.search = app.search;
   return url.href;
 }

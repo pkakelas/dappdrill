@@ -11,16 +11,16 @@ const FRAME_WIDTH = 1280;
 const FRAME_HEIGHT = 800;
 const NEUTRAL_SITE = "color-mix(in oklab, var(--foreground) 45%, transparent)";
 
-/** Looks the site up once typing pauses. The last site stays around so the preview can animate out with it. */
+/** Looks the site up once typing pauses; `missed` is what to say when there is nothing to show. The last site stays around so the preview can animate out with it. */
 export function useSite(input: string) {
   const [site, setSite] = useState<SiteInfo>();
   const [open, setOpen] = useState(false);
   const [looking, setLooking] = useState(false);
-  const [missed, setMissed] = useState(false);
+  const [missed, setMissed] = useState<string>();
 
   useEffect(() => {
     const text = input.trim();
-    setMissed(false);
+    setMissed(undefined);
     if (!LOOKS_LIKE_HOST.test(text)) {
       setOpen(false);
       setLooking(false);
@@ -29,11 +29,11 @@ export function useSite(input: string) {
     let stale = false;
     setLooking(true);
     const timer = setTimeout(async () => {
-      const found = await previewSiteAction(text).catch(() => undefined);
+      const { site: found, refused } = await previewSiteAction(text).catch((): Awaited<ReturnType<typeof previewSiteAction>> => ({}));
       if (stale) return;
       setLooking(false);
       setOpen(Boolean(found));
-      setMissed(!found);
+      setMissed(found ? undefined : (refused ?? "We couldn't reach this site from here. You can still add it."));
       if (found) setSite(found);
     }, 600);
     return () => {

@@ -10,9 +10,11 @@
  * clean pass), and the provider on the page. Exit 2 when blocked, 0 when clean.
  */
 import { parseArgs } from "node:util";
+import { allowInternal } from "@dappdrill/net";
 import { cloudflareTrace, detectBotCheck, installAccessHeaders, USER_AGENT } from "../src/browser/access.js";
 import { launchContext, launchOptions } from "../src/browser/launch.js";
 
+allowInternal();
 const { positionals, values } = parseArgs({ allowPositionals: true, options: { header: { type: "string", multiple: true } } });
 const [url] = positionals;
 if (!url) {

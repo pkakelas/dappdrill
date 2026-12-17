@@ -20,6 +20,7 @@ import {
   type FixedResponse,
 } from "@dappdrill/core";
 import { apps, db, encrypt, makes, setTestWith, testRuns, tests, updateApp, type AppSettings } from "@dappdrill/db";
+import { refusalFor } from "@dappdrill/net";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -62,11 +63,13 @@ function nameFromHost(host: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
-/** /new: what the form's preview shows once a URL is in. */
-export async function previewSiteAction(input: string): Promise<SiteInfo | undefined> {
+/** /new: what the form's preview shows once a URL is in, or why we won't open it. */
+export async function previewSiteAction(input: string): Promise<{ site?: SiteInfo; refused?: string }> {
   await requireUser();
   const url = Url.safeParse(input);
-  return url.success ? readSite(url.data) : undefined;
+  if (!url.success) return {};
+  const site = await readSite(url.data);
+  return site ? { site } : { refused: await refusalFor(url.data) };
 }
 
 const KeyHex = z
@@ -106,6 +109,8 @@ export async function checkRpcAction(input: string): Promise<{ chainId?: number;
   await requireUser();
   const url = RpcUrl.safeParse(input);
   if (!url.success) return { error: url.error.issues[0]?.message };
+  const refused = await refusalFor(url.data);
+  if (refused) return { error: refused };
   const chainId = await readChainId(url.data);
   return chainId === undefined ? { error: NO_CHAIN } : { chainId };
 }
@@ -119,6 +124,8 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   if ("error" in a) return a;
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
+  const refused = await refusalFor(url.data);
+  if (refused) return { error: refused };
   const wallet = WalletProfileId.safeParse(form.get("wallet") ?? LISTED_FIRST);
   if (!wallet.success) return { error: "Choose the name our wallet goes by in your app." };
   const testWith = readTestWith(form);
@@ -202,6 +209,8 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   if (!name) return { error: "Give the app a name." };
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
+  const refused = await refusalFor(url.data);
+  if (refused) return { error: refused };
 
   const hints = String(form.get("hints") ?? "")
     .trim()
@@ -231,6 +240,8 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     .filter((s) => s.trim())) {
     const rpc = RpcUrl.safeParse(input);
     if (!rpc.success) return { error: rpc.error.issues[0]?.message };
+    const refused = await refusalFor(rpc.data);
+    if (refused) return { error: refused };
     // A saved chain doesn't have to answer right now for the rest of the page to save.
     const saved = app.settings.chains.find((c) => c.rpcUrl === rpc.data);
     const id = saved?.id ?? (await readChainId(rpc.data));

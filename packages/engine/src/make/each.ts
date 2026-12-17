@@ -2,7 +2,7 @@
  * A test for each goal, so many at a time, and what each make adds to the suite. No browser and no
  * model in here: the make itself is handed in.
  */
-import { withNotes, type SetupStuck, type Suite, type WalletId } from "@dappdrill/core";
+import { whyStopped, withNotes, type SetupStuck, type Suite, type WalletId } from "@dappdrill/core";
 import type { RunSuiteInput } from "../run/suite.js";
 import type { Finding } from "./draft.js";
 import { MAX_GOALS, type Looked } from "./look.js";
@@ -193,7 +193,7 @@ export async function makeEach(
       } else if (tried.kept) await progress.onSuite?.(suite);
     } catch (e) {
       if (input.signal?.aborted) throw e;
-      tried.why = `It broke on our side: ${e instanceof Error ? e.message : String(e)}`;
+      tried.why = whyStopped(e instanceof Error ? e.message : String(e));
     }
     // Counted as it ends, so goals made side by side don't stop the ones beside them before they are done.
     if (ran && !tried.kept) unmade++;

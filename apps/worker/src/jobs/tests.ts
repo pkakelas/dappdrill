@@ -1,6 +1,6 @@
 import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
-import { LineResult, walletOf, type DrillEventSink, type Test, type TestResult } from "@dappdrill/core";
+import { LineResult, walletOf, whyStopped, type DrillEventSink, type Test, type TestResult } from "@dappdrill/core";
 import { accountOf, appTests, testRuns, type Db, type TestRunRow } from "@dappdrill/db";
 import type { Engine } from "@dappdrill/engine/fake";
 import type { PgBoss } from "pg-boss";
@@ -135,7 +135,7 @@ const soFar = (test: Pick<Test, "id" | "wallet">, steps: LineResult[]): TestResu
 async function finishLeftovers(db: Db, left: TestRunRow[], broke: string | undefined, byId: Map<string, Test>): Promise<void> {
   if (left.length === 0) return;
   for (const row of await db.select({ id: testRuns.id, testId: testRuns.testId, result: testRuns.result }).from(testRuns).where(inArray(testRuns.id, left.map((r) => r.id)))) {
-    const result: TestResult | null = broke ? { ...(row.result ?? soFar(byId.get(row.testId) ?? { id: row.testId }, [])), outcome: "unverified", reason: `It broke on our side: ${broke}` } : row.result;
+    const result: TestResult | null = broke ? { ...(row.result ?? soFar(byId.get(row.testId) ?? { id: row.testId }, [])), outcome: "unverified", reason: whyStopped(broke) } : row.result;
     await db.update(testRuns).set({ status: broke ? "unverified" : "stopped", result, finishedAt: new Date() }).where(eq(testRuns.id, row.id));
   }
 }

@@ -90,7 +90,8 @@ the server. Environment variables:
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | optional, for Google sign-in |
 | `ENABLE_EXPERIMENTAL_COREPACK` | `1`, so the build uses the repo's pnpm |
 
-Leave `DAPPDRILL_DEV` unset. Vercel's Hobby plan is for non-commercial use; with paying clients it is Pro.
+Leave `DAPPDRILL_DEV` unset, here and on the server: it also lets an app's URL open addresses inside the server's
+network, the cloud's metadata service among them. Vercel's Hobby plan is for non-commercial use; with paying clients it is Pro.
 
 ## The phone
 

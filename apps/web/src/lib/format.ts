@@ -1,3 +1,5 @@
+import { couldntOpen } from "@dappdrill/core";
+
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 export const DAY = 24 * HOUR;
@@ -53,14 +55,6 @@ export function hostFromUrl(url: string): string {
   }
 }
 
-const OPEN_FAILED: [RegExp, string][] = [
-  [/ERR_NAME_NOT_RESOLVED/, "that address doesn't exist"],
-  [/ERR_CONNECTION_REFUSED|ERR_EMPTY_RESPONSE/, "nothing answered there"],
-  [/ERR_CONNECTION_TIMED_OUT|ERR_TIMED_OUT|Timeout \d+ms exceeded/, "it took too long to answer"],
-  [/ERR_CERT_/, "its certificate isn't valid"],
-  [/ERR_INTERNET_DISCONNECTED|ERR_NETWORK_CHANGED/, "the network dropped"],
-];
-
 /** Failures of our own workings, which say nothing to the app's owner. */
 const OURS = /agent run failed|not logged in|\/login|api[ _-]?key|rate limit|overloaded|ECONN|ENOENT|EPIPE|spawn |exit code|\bat \S+ \(/i;
 
@@ -70,7 +64,8 @@ export const OUR_SIDE = "Something went wrong on our side.";
 /** An error from our side as a sentence: the browser's network errors in words, and never a call log or our own workings. */
 export function plainError(error: string, url?: string): string {
   const [first = error] = error.split(/\n|\s+Call log:/);
-  if (/page\.goto|net::ERR_/.test(first)) for (const [pattern, why] of OPEN_FAILED) if (pattern.test(first)) return `We couldn't open ${url ? hostFromUrl(url) : "the app"}: ${why}.`;
+  const unopened = couldntOpen(first, url && hostFromUrl(url));
+  if (unopened) return unopened;
   if (OURS.test(first)) return OUR_SIDE;
   return first.replace(/^[\w.]+: /, "").trim();
 }

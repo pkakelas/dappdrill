@@ -20,12 +20,16 @@
  *                                               check wants a head.
  *
  * With none set the behaviour is unchanged: bundled Chromium (via Playwright), the caller's headless choice, no proxy.
+ *
+ * Where internal addresses are refused (@dappdrill/net: the worker, whose apps' URLs come from anybody) every browser
+ * goes through our own filter, which opens public addresses only, and on through DAPPDRILL_PROXY when there is one.
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { chromium as playwright, type Browser, type BrowserContext, type BrowserContextOptions, type LaunchOptions } from "playwright";
 import { chromium as patchright } from "patchright";
+import { filterProxy, internalAllowed } from "@dappdrill/net";
 import { frontApp, keepInBackground } from "./background.js";
 
 const OFF = new Set(["0", "false", "no", "off"]);
@@ -49,8 +53,19 @@ export function launchOptions(headless: boolean): LaunchOptions {
   };
 }
 
-export function launchBrowser(headless: boolean): Promise<Browser> {
-  return playwright.launch(launchOptions(headless));
+/** The launch options, with the browser sent through the filter where internal addresses are refused. */
+async function filtered(options: LaunchOptions): Promise<LaunchOptions> {
+  if (internalAllowed()) return options;
+  return {
+    ...options,
+    proxy: { server: await filterProxy(process.env.DAPPDRILL_PROXY?.trim()) },
+    // A call between browsers (WebRTC) goes over UDP, around any proxy.
+    args: [...(options.args ?? []), "--webrtc-ip-handling-policy=disable_non_proxied_udp", "--force-webrtc-ip-handling-policy=disable_non_proxied_udp"],
+  };
+}
+
+export async function launchBrowser(headless: boolean): Promise<Browser> {
+  return playwright.launch(await filtered(launchOptions(headless)));
 }
 
 /** A ready browser context and the one call that tears it (and any profile) down. */
@@ -76,7 +91,7 @@ export interface WithExtension {
  * An extension needs a persistent profile too, under either driver.
  */
 export async function launchContext(headless: boolean, contextOptions: BrowserContextOptions = {}, extension?: WithExtension): Promise<LaunchedContext> {
-  const options = launchOptions(headless);
+  const options = await filtered(launchOptions(headless));
   // Asked before the launch, which takes the front.
   const tuck = options.headless === false && on(process.env.DAPPDRILL_BACKGROUND);
   const front = tuck ? await frontApp() : undefined;
@@ -117,7 +132,7 @@ function withExtension(options: LaunchOptions, extensionPath: string): LaunchOpt
   }
   return {
     channel: options.channel ?? (options.headless === false ? undefined : "chromium"),
-    args: [`--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
+    args: [...(options.args ?? []), `--disable-extensions-except=${extensionPath}`, `--load-extension=${extensionPath}`],
   };
 }
 

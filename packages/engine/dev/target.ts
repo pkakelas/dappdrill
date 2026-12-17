@@ -1,7 +1,11 @@
 /** What the dev commands share: the app's target from the command line, where results go, writing to a suite file and printing a line. */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { allowInternal } from "@dappdrill/net";
 import { chainInfo, DrillTarget, PhoneWalletId, sentence, Suite, WalletId, type Action, type ChainConfig, type Check, type Fund, type Note, type Test } from "@dappdrill/core";
+
+// These commands run on the machine of whoever gave the address, often beside the app.
+allowInternal();
 
 /** The suite in a file, or `fresh` when there is no file yet. */
 export async function readSuite(file: string, fresh: unknown = {}): Promise<Suite> {

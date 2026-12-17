@@ -7,7 +7,7 @@ const rootEnv = fileURLToPath(new URL("../../.env", import.meta.url));
 if (existsSync(rootEnv)) process.loadEnvFile(rootEnv);
 
 const nextConfig: NextConfig = {
-  transpilePackages: ["@dappdrill/core", "@dappdrill/db"],
+  transpilePackages: ["@dappdrill/core", "@dappdrill/db", "@dappdrill/net"],
   serverExternalPackages: ["pg-boss", "nodemailer"],
   // Workspace packages are TypeScript source with "./x.js" imports. Turbopack (16.4) cannot
   // map those to .ts, so dev and build run on webpack (see package.json scripts).

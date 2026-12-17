@@ -1,10 +1,14 @@
 import { WALLET_NAME, WalletId } from "@dappdrill/core";
+import { allowInternal } from "@dappdrill/net";
 import { Command, CommanderError } from "commander";
 import { TESTS_FILE, UsageError } from "./files.js";
 import { makeCommand } from "./commands/make.js";
 import { repairCommand } from "./commands/repair.js";
 import { runCommand } from "./commands/run.js";
 import { targetOptions } from "./commands/target.js";
+
+// The app under test is often served on the machine this runs on.
+allowInternal();
 
 const EXIT_CODES = `
 Exit codes:

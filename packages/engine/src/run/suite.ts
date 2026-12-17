@@ -19,6 +19,7 @@ import {
   noteText,
   nowIso,
   suiteFor,
+  whyStopped,
   type DrillEventSink,
   type DrillTarget,
   type Fund,
@@ -268,7 +269,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     } catch (e) {
       if (signal?.aborted) throw e;
       debug(`${test.name} broke on our side: ${plain(e)}`);
-      if (!retry) return notRun(test, `It broke on our side: ${plain(e)}`, Date.now() - t0);
+      if (!retry) return notRun(test, whyStopped(plain(e)), Date.now() - t0);
     } finally {
       // The test is over, however it went: what its account holds goes back while the next one starts.
       const going = start && !kept ? giveBack(start.env.target.accounts!) : Promise.resolve();
