@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ChainConfig } from "./chains.js";
-import { TestWithId } from "./script.js";
+import { WalletProfileId } from "./script.js";
 import type { SigningReview, WalletRequest } from "./signing.js";
 
 /**
@@ -43,8 +43,7 @@ export const DrillTarget = z.object({
   chains: z.array(ChainConfig).default([]),
   /** Chains earlier runs saw the app ask for; added to the detected ones when `chains` is empty. */
   learnedChains: z.array(ChainConfig).default([]),
-  /** The wallets the app's users connect with. The DappDrill wallet goes by the first browser wallet among them (`brandOf`). */
-  wallets: z.array(TestWithId).default(["metamask"]),
+  wallets: z.array(WalletProfileId).default(["metamask"]),
   /** Hex private keys for test accounts A and B, used on a kept account. Generated if missing. */
   accounts: z.object({ A: z.string(), B: z.string() }).optional(),
   /**

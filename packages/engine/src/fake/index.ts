@@ -19,7 +19,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
-  brandOf,
   DEFAULT_WALLET,
   isCode,
   isPhone,
@@ -285,7 +284,7 @@ const goingOn = (input: api.RunSuiteInput, sink: DrillEventSink): Going => ({ di
 const NOT_CODE = "This line isn't written as code yet.";
 
 /** The name the app lists a wallet under: the default one passes for the wallet the app is told it is. */
-const listedName = (target: DrillTarget, wallet: WalletId) => WALLET_NAME[wallet === DEFAULT_WALLET ? brandOf(target.wallets) : wallet];
+const listedName = (target: DrillTarget, wallet: WalletId) => WALLET_NAME[wallet === DEFAULT_WALLET ? (target.wallets[0] ?? "metamask") : wallet];
 
 /** What doing a setup line looks like in the browser. */
 const connected = (target: DrillTarget, wallet: WalletId) => ["Clicked Connect wallet", `Chose ${listedName(target, wallet)}`];

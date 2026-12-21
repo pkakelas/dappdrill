@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { DrillTarget, type Suite } from "@dappdrill/core";
-import { accountOf, decrypt, apps, suiteOf, testWallets, walletsOf, type Db, type TestRow } from "@dappdrill/db";
+import { accountOf, decrypt, apps, suiteOf, testWallets, type Db, type TestRow } from "@dappdrill/db";
 
 export type AppRow = typeof apps.$inferSelect;
 
@@ -29,7 +29,7 @@ export async function buildTarget(db: Db, app: AppRow, use: "look" | "tests", ur
     url: url ?? app.url,
     chains: use === "look" ? configured : configured.length ? [...configured, ...asked.filter((a) => !configured.some((c) => c.id === a.id))] : app.chains,
     learnedChains: use === "look" ? asked : [],
-    wallets: walletsOf(settings).length ? walletsOf(settings) : undefined,
+    wallets: settings.wallets?.length ? settings.wallets : undefined,
     account: accountOf(app),
     accounts: wallets ? { A: decrypt(wallets.accountAKeyEnc), B: decrypt(wallets.accountBKeyEnc) } : undefined,
     fundedKey: app.liveKeyEnc ? decrypt(app.liveKeyEnc) : undefined,
@@ -39,7 +39,10 @@ export async function buildTarget(db: Db, app: AppRow, use: "look" | "tests", ur
     headersTo: url ? "host" : "site",
     storage: settings.storage,
     responses: settings.responses,
-    inbox: wallets?.inboxAddress && wallets.inboxPasswordEnc ? { address: wallets.inboxAddress, password: decrypt(wallets.inboxPasswordEnc) } : undefined,
+    inbox:
+      wallets?.inboxAddress && wallets.inboxPasswordEnc
+        ? { address: wallets.inboxAddress, password: decrypt(wallets.inboxPasswordEnc) }
+        : undefined,
   });
 }
 

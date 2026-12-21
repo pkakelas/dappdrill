@@ -133,9 +133,6 @@ export type TestWithId = z.infer<typeof TestWithId>;
 
 export const isPhone = (wallet: WalletId): wallet is PhoneWalletId => (PhoneWalletId.options as string[]).includes(wallet);
 
-/** The name the DappDrill wallet goes by in an app whose users connect with these wallets: the first browser wallet among them. */
-export const brandOf = (wallets: readonly WalletId[]): WalletProfileId => wallets.find((w): w is WalletProfileId => WalletProfileId.safeParse(w).success) ?? "metamask";
-
 /** The kind of chain a wallet speaks. */
 export type Family = "evm" | "xrpl";
 export const familyOf = (wallet: WalletId): Family => (wallet === "xaman" ? "xrpl" : "evm");

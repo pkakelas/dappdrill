@@ -268,12 +268,9 @@ Each step ends with something that runs on its own.
    in a row with nobody at the phone. It holds three tests by hand: connecting shows the account, refusing in
    Xaman offers the wallets again, and the code expires after 5 minutes. Done 2026-12-01: 3/3 twice, 8 min a run.
 2. **In the product.** Core ids, `makes.wallet`, makes and the look with a phone wallet, the pool in the
-   worker, the phone service on the server, the tabs and chips, the phone's log. Done when listing Xaman among the
-   Axelar app's wallets makes its own tests, and they pass on the server. Written 2026-12-01: all of it, with the phone
-   service in `deploy/compose.yml`; a Xaman test made on the Mac's phone. Deployed 2026-12-01 (the phone ready on
-   the server). Left: the check there, which needs an app on mainnet app.axelar.network: the testnet app has no
-   XRPL and no Xaman. An app lists the wallets its users connect with (New app and Settings), and a wallet on a
-   phone in the list gets its own tests.
+   worker, the phone service on the server, the tabs and chips, the phone's log. Done when ticking Xaman on the
+   Axelar app makes its own tests, and they pass on the server. Written 2026-12-01: all of it, with the phone
+   service in `deploy/compose.yml`; a Xaman test made on the Mac's phone. Left: deploying it and the check there.
 3. **The XRP Ledger.** `family`, `src/chain/xrpl.ts`, the XRPL seed, kept accounts, what Xaman's screen says
    about a signature, the review on it. Done when "Send XRP from the XRP Ledger" passes twice, on an account the
    owner funded.

@@ -7,27 +7,11 @@ import { WalletIcon } from "@/components/web3-icons";
 import { PHONE_WALLETS } from "@/lib/wallets";
 
 /**
- * Wallets as chips, ticked in `also`: the browser wallets offered (`browser`, all of them unless told), then with
- * `phones` the wallets on a phone on a row of their own. With `builtin` the DappDrill wallet comes first, always on:
- * tests are made with it. With `name`, each ticked wallet is posted under it.
+ * The wallets tests run with, as chips: the DappDrill wallet, which tests are made with and is always on, then each
+ * real wallet, ticked in `also`. With `phones`, the wallets on a phone follow on a row of their own. With `name`,
+ * each ticked wallet is posted under it.
  */
-export function WalletChips<W extends TestWithId>({
-  also,
-  onChange,
-  disabled,
-  name,
-  phones,
-  builtin = true,
-  browser = WalletProfileId.options,
-}: {
-  also: ReadonlySet<W>;
-  onChange: (next: ReadonlySet<W>) => void;
-  disabled?: boolean;
-  name?: string;
-  phones?: boolean;
-  builtin?: boolean;
-  browser?: readonly WalletProfileId[];
-}) {
+export function WalletChips<W extends TestWithId>({ also, onChange, disabled, name, phones }: { also: ReadonlySet<W>; onChange: (next: ReadonlySet<W>) => void; disabled?: boolean; name?: string; phones?: boolean }) {
   const chip = (w: WalletId, on: boolean, fixed: boolean) => (
     <label
       key={w}
@@ -60,8 +44,8 @@ export function WalletChips<W extends TestWithId>({
   );
   const row = (
     <div className="flex flex-wrap gap-1.5">
-      {builtin && chip(DEFAULT_WALLET, true, true)}
-      {browser.map((w) => chip(w, also.has(w as W), false))}
+      {chip(DEFAULT_WALLET, true, true)}
+      {WalletProfileId.options.map((w) => chip(w, also.has(w as W), false))}
     </div>
   );
   if (!phones) return row;

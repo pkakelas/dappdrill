@@ -4,7 +4,7 @@
  */
 import path from "node:path";
 import { z } from "zod";
-import { DEFAULT_WALLET, isPhone, noteText, suiteFor, urlOnApp, WALLET_NAME, type Blocked, type ChainConfig, type DrillEventSink, type LineResult, type SetupStuck, type TestWithId, type WalletId } from "@dappdrill/core";
+import { DEFAULT_WALLET, isPhone, noteText, suiteFor, urlOnApp, WALLET_NAME, type Blocked, type ChainConfig, type DrillEventSink, type LineResult, type SetupStuck, type WalletId } from "@dappdrill/core";
 import { formatSnapshot, takeSnapshot } from "../agent/snapshot.js";
 import { browserTools, Recorder, settle, walletLine } from "../agent/tools.js";
 import { followPages } from "../browser/site-pages.js";
@@ -90,15 +90,6 @@ const KEPT = `The tests run as one kept account, the same every run. It keeps ev
 const onPhone = (name: string) => `\nTHE USER'S WALLET
 The user comes with ${name} on their phone, not with a wallet in the browser. Where the app offers ${name}, it shows a QR code: scan_qr scans it, and the phone signs in as its user would. List what a user with ${name} comes to this app to do, from signing in on. What happens on the phone is fair game: a code left to expire, a sign-in refused in ${name}, a second request after the sign-in.`;
 
-/** The wallets the app's users connect with, as its owner listed them; one on a phone gets a look of its own. */
-function usersConnectWith(wallets: readonly TestWithId[], wallet: WalletId): string {
-  if (wallets.length < 2) return "";
-  const named = wallets.map((w) => (isPhone(w) ? `${WALLET_NAME[w]} (on a phone)` : WALLET_NAME[w]));
-  const apart = wallets.filter((w) => isPhone(w) && w !== wallet).map((w) => WALLET_NAME[w]);
-  const others = apart.length ? ` What a user with ${apart.join(" or ")} does is listed in a look of its own.` : "";
-  return `\nThe app's users connect with ${named.slice(0, -1).join(", ")} and ${named.at(-1)}.${isPhone(wallet) ? "" : others}`;
-}
-
 /** `wallet`: the wallet the look is done with, the default one when left out. */
 export async function lookForGoals(input: RunSuiteInput & { wallet?: WalletId }, sink: DrillEventSink = () => {}, say: (text: string) => void = () => {}): Promise<Looked> {
   const t0 = Date.now();
@@ -167,7 +158,6 @@ export async function lookForGoals(input: RunSuiteInput & { wallet?: WalletId },
         await walletLine(session),
         ours(start.env),
         env.target.account === "kept" ? `\n${KEPT}` : "",
-        usersConnectWith(env.target.wallets, wallet),
         isPhone(wallet) ? onPhone(WALLET_NAME[wallet]) : "",
         suite.notes.length ? `\nWhat is known about this app:\n${suite.notes.map((n) => `- ${noteText(n)}`).join("\n")}` : "",
         suite.tests.length ? `\nTests it already has:\n${suite.tests.map((t) => `- ${t.name}: ${t.goal}`).join("\n")}` : "",

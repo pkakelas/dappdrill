@@ -1,12 +1,11 @@
 "use client";
 
-import { BOT_GUIDE_URL, chainName, DEFAULT_WALLET, isPhone, WALLET_NAME, WalletProfileId, type TestWithId, type WalletId } from "@dappdrill/core";
+import { BOT_GUIDE_URL, chainName, DEFAULT_WALLET, WALLET_NAME, WalletProfileId, type TestWithId, type WalletId } from "@dappdrill/core";
 import { PHONE_WALLETS } from "@/lib/wallets";
 import { Globe, Plus, ScanSearch, X } from "lucide-react";
 import Link from "next/link";
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { saveSettingsAction } from "@/actions/apps";
-import { AppWallets, browserOf } from "@/components/app-wallets";
 import { AccountField, CHIP, type AccountChoice, type FundDefault } from "@/components/account-field";
 import { HintRows, useHints } from "@/components/app-hints";
 import { chainNote, RpcField, useRpcCheck } from "@/components/rpc-field";
@@ -19,6 +18,8 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
+import { ListedAsSelect } from "@/components/listed-as";
+import { WalletChips } from "@/components/wallet-chips";
 import { ChainIcon, WalletIcon } from "@/components/web3-icons";
 import type { ActionResult } from "@/lib/action-result";
 import { plural } from "@/lib/format";
@@ -34,9 +35,9 @@ export interface SettingsDefaults {
   signing: "allowed" | "setup" | "refused";
   chains: number[];
   otherChains: OtherChain[];
-  /** The wallets the app's users connect with. */
-  wallets: TestWithId[];
-  /** The real wallets the app is tested with too, of those. */
+  /** The name our wallet goes by in the app. */
+  wallet: WalletProfileId;
+  /** The real wallets the app is tested with too. */
   testWith: TestWithId[];
   /** How many tests run with each real wallet: all of them are deleted when the wallet is unticked. */
   copies: Partial<Record<WalletId, number>>;
@@ -112,21 +113,19 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
   const [chains, setChains] = useState(d.chains);
   const [others, setOthers] = useState(() => d.otherChains.map((row, key) => ({ ...row, key })));
   const nextKey = useRef(d.otherChains.length);
-  const [listed, setListed] = useState<ReadonlySet<TestWithId>>(() => new Set(d.wallets));
-  const [also, setAlso] = useState<ReadonlySet<WalletProfileId>>(() => new Set(d.testWith.filter((w): w is WalletProfileId => !isPhone(w))));
-  // What the app is tested with once saved: the browser wallets listed and ticked, and every wallet on a phone listed.
-  const testWith: TestWithId[] = [...browserOf(listed).filter((w) => also.has(w)), ...PHONE_WALLETS.filter((w) => listed.has(w))];
-  // Unticking a wallet, or taking it off the list, deletes its tests once saved: said before Save, not after.
-  const dropping = d.testWith.filter((w) => !testWith.includes(w) && d.copies[w]);
+  const [wallet, setWallet] = useState(d.wallet);
+  const [also, setAlso] = useState<ReadonlySet<TestWithId>>(() => new Set(d.testWith));
+  // Unticking a wallet deletes its copies once saved: said before Save, not after.
+  const dropping = d.testWith.filter((w) => !also.has(w) && d.copies[w]);
   // Wallets some tests were copied for one by one, from the tests page, without the app being tested with them.
-  const oneByOne = WalletProfileId.options.filter((w) => !testWith.includes(w) && !d.testWith.includes(w) && d.copies[w]);
-  // A wallet on a phone listed here gets tests of its own, made with it once saved.
-  const looking = PHONE_WALLETS.filter((w) => listed.has(w) && !d.testWith.includes(w));
+  const oneByOne = WalletProfileId.options.filter((w) => !also.has(w) && !d.testWith.includes(w) && d.copies[w]);
+  // A wallet on a phone ticked here gets tests of its own, made with it once saved.
+  const looking = PHONE_WALLETS.filter((w) => also.has(w) && !d.testWith.includes(w));
   const hints = useHints(d);
 
   // Typing marks the form as edited; the rest is compared, since buttons change it without a change event.
   const [edited, setEdited] = useState(false);
-  const snapshot = JSON.stringify([chains, others.map((o) => o.rpcUrl), [...listed].sort(), [...also].sort(), hints.text, hints.funding]);
+  const snapshot = JSON.stringify([chains, others.map((o) => o.rpcUrl), wallet, [...also].sort(), hints.text, hints.funding]);
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
   const dirty = edited || snapshot !== savedSnapshot;
   const [saved, setSaved] = useState(false);
@@ -177,18 +176,24 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
                 <InputGroupInput name="url" defaultValue={d.url} required autoComplete="url" inputMode="url" spellCheck={false} placeholder="app.example.com" />
               </InputGroup>
             </Field>
-            <AppWallets listed={listed} onListed={setListed} also={also} onAlso={setAlso} alsoNote={testWithNote(d.uses, d.total)}>
+            <fieldset id="wallets" className="flex scroll-mt-24 flex-col gap-3">
+              <legend className="mb-3 text-sm leading-none font-medium">Test with</legend>
+              <WalletChips also={also} onChange={setAlso} name="testWith" phones />
+              <p className="text-sm text-muted-foreground">{testWithNote(d.uses, d.total)}</p>
               {oneByOne.map((w) => (
                 <p key={w} className="text-sm text-muted-foreground">
-                  {plural(d.copies[w]!, "test")} also {d.copies[w] === 1 ? "runs" : "run"} with {WALLET_NAME[w]}, copied one by one.
-                  {listed.has(w) ? " Tick it to run every test that connects or signs with it too." : ""}
+                  {plural(d.copies[w]!, "test")} also {d.copies[w] === 1 ? "runs" : "run"} with {WALLET_NAME[w]}, copied one by one. Tick it to run every test that connects or signs with it too.
                 </p>
               ))}
               {looking.length > 0 && (
                 <p className="text-sm text-muted-foreground">Saving starts making {looking.map((w) => WALLET_NAME[w]).join(" and ")}&apos;s own tests, on a phone: a look over your app with it, then a test for each thing found.</p>
               )}
               {dropping.length > 0 && <p className="text-sm text-warn">Saving deletes {dropping.map((w) => `${WALLET_NAME[w]}'s ${plural(d.copies[w]!, "test")}`).join(" and ")} with their results.</p>}
-            </AppWallets>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
+                <label htmlFor="listed-as">In your app&apos;s wallet list, the {WALLET_NAME[DEFAULT_WALLET]} goes by</label>
+                <ListedAsSelect id="listed-as" value={wallet} onChange={setWallet} compact />
+              </div>
+            </fieldset>
           </div>
 
           <div className="flex min-w-0 flex-col gap-2">
@@ -201,7 +206,7 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
                       <ChainIcon chain={{ id }} />
                     </span>
                   ))}
-                  {[DEFAULT_WALLET, ...WalletProfileId.options.filter((w) => testWith.includes(w) || oneByOne.includes(w)), ...PHONE_WALLETS.filter((w) => listed.has(w))].map((w) => (
+                  {[DEFAULT_WALLET, ...WalletProfileId.options.filter((w) => also.has(w) || oneByOne.includes(w)), ...PHONE_WALLETS.filter((w) => also.has(w))].map((w) => (
                     <span key={w} className="flex animate-in duration-300 zoom-in-50">
                       <WalletIcon wallet={w} />
                     </span>

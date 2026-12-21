@@ -6,7 +6,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promise
 import path from "node:path";
 import { z } from "zod";
 import type { BrowserContext, Page } from "playwright";
-import { DEFAULT_WALLET, brandOf, isPhone, newId, nowIso, type ConsoleEntry, type DrillEventSink, type DrillTarget, type RpcLogEntry, type WalletId } from "@dappdrill/core";
+import { DEFAULT_WALLET, isPhone, newId, nowIso, type ConsoleEntry, type DrillEventSink, type DrillTarget, type RpcLogEntry, type WalletId } from "@dappdrill/core";
 import type { ChainController, DrillSession, WalletPolicy } from "../types.js";
 import type { PageSide, SessionWallet } from "../wallet/session-wallet.js";
 import { sessionWallet } from "../wallet/wallets.js";
@@ -105,7 +105,7 @@ export async function createSession(target: DrillTarget, chains: ChainController
     accounts: target.accounts,
     startChainId,
     policy: opts.policy,
-    brand: brandOf(target.wallets),
+    brand: target.wallets[0],
     twoWallets: opts.twoWallets,
     storageState: opts.storageState,
     connected: before?.connected,

@@ -25,17 +25,7 @@ async function withApp(fn: (tx: Conn, app: { id: string; deposit: string; withdr
     const [org] = await tx.select({ id: organization.id }).from(organization).limit(1);
     if (!org) throw new Error("The test database has no organization to put an app in.");
     const id = newId("app");
-    await tx
-      .insert(apps)
-      .values({
-        id,
-        organizationId: org.id,
-        name: "Copies",
-        url: "https://copies.example",
-        host: "copies.example",
-        settings: { wallets: ["metamask"], chains: [] },
-        suite: { notes: [], signing: "allowed", setup: { startPath: "/", steps: [connect] }, ...suite },
-      });
+    await tx.insert(apps).values({ id, organizationId: org.id, name: "Copies", url: "https://copies.example", host: "copies.example", settings: { wallets: ["metamask"], chains: [] }, suite: { notes: [], signing: "allowed", setup: { startPath: "/", steps: [connect] }, ...suite } });
     const deposit = await addTest(tx, id, { id: "", name: "Deposit", goal: "A user deposits.", group: "Vault", startPath: "/vault", values: {}, steps: [line("Deposit")], cleanup: [] });
     const withdraw = await addTest(tx, id, { id: "", name: "Withdraw", goal: "A user withdraws.", startPath: "/vault", values: {}, steps: [line("Withdraw")], cleanup: [] });
     await fn(tx, { id, deposit, withdraw });
@@ -68,19 +58,13 @@ describe.skipIf(!db)("addCopies", () => {
 
   it("leaves a line that names the default wallet's brand for a repair to write for the copy's wallet", async () => {
     await withApp(async (tx, app) => {
-      await tx
-        .update(tests)
-        .set({ steps: [line("Disconnect MetaMask"), line("Deposit")] })
-        .where(eq(tests.id, app.deposit));
+      await tx.update(tests).set({ steps: [line("Disconnect MetaMask"), line("Deposit")] }).where(eq(tests.id, app.deposit));
       const [rabby] = await addCopies(tx, app.id, [app.deposit], "rabby");
       expect(rabby!.steps).toEqual([{ type: "action", by: "llm", do: "Disconnect Rabby" }, line("Deposit")]);
       // The real MetaMask is listed under the name the default wallet has here.
       const [metamask] = await addCopies(tx, app.id, [app.deposit], "metamask");
       expect(metamask!.steps).toEqual([line("Disconnect MetaMask"), line("Deposit")]);
-      await tx
-        .update(tests)
-        .set({ steps: [line("Pick MetaMask")] })
-        .where(eq(tests.id, app.deposit));
+      await tx.update(tests).set({ steps: [line("Pick MetaMask")] }).where(eq(tests.id, app.deposit));
       expect(await takeOriginalSteps(tx, rabby!.id)).toBe(true);
       expect((await tx.select().from(tests).where(eq(tests.id, rabby!.id)))[0]!.steps).toEqual([{ type: "action", by: "llm", do: "Pick Rabby" }]);
     });
@@ -132,10 +116,7 @@ describe.skipIf(!db)("a test and its copies", () => {
   it("takes the original's lines again until the original is deleted; the copy outlives it", async () => {
     await withApp(async (tx, app) => {
       const [copy] = await addCopies(tx, app.id, [app.deposit], "rabby");
-      await tx
-        .update(tests)
-        .set({ steps: [line("Deposit 100")], values: { n: { from: 1, to: 9, decimals: 0 } } })
-        .where(eq(tests.id, app.deposit));
+      await tx.update(tests).set({ steps: [line("Deposit 100")], values: { n: { from: 1, to: 9, decimals: 0 } } }).where(eq(tests.id, app.deposit));
       expect(await takeOriginalSteps(tx, copy!.id)).toBe(true);
       expect((await tx.select().from(tests).where(eq(tests.id, copy!.id)))[0]).toMatchObject({ steps: [line("Deposit 100")], values: { n: { from: 1, to: 9, decimals: 0 } } });
       await tx.delete(tests).where(eq(tests.id, app.deposit));
@@ -157,7 +138,7 @@ describe.skipIf(!db)("setTestWith", () => {
       expect(made.map((t) => [t.variantOf, t.wallet])).toEqual([[connected, "rabby"]]);
       expect(deleted).toBe(0);
       expect((await settingsOf(tx, app.id)).testWith).toEqual(["rabby"]);
-      expect(await setTestWith(tx, app.id, ["rabby"])).toEqual({ made: [], deleted: 0, looks: [] });
+      expect(await setTestWith(tx, app.id, ["rabby"])).toEqual({ made: [], deleted: 0 });
     });
   });
 

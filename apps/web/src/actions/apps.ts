@@ -10,6 +10,7 @@ import {
   WALLET_NAME,
   TestWithId,
   WalletId,
+  WalletProfileId,
   chainInfo,
   startOf,
   withStart,
@@ -18,7 +19,7 @@ import {
   type ChainConfig,
   type FixedResponse,
 } from "@dappdrill/core";
-import { apps, db, encrypt, makes, setTestWith, testRuns, tests, updateApp, walletsOf, type AppSettings } from "@dappdrill/db";
+import { apps, db, encrypt, makes, setTestWith, testRuns, tests, updateApp, type AppSettings } from "@dappdrill/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -31,7 +32,7 @@ import { withOwnerHints } from "@/lib/hints";
 import { startLook, startMake } from "@/lib/make";
 import { readChainId } from "@/lib/rpc";
 import { plural } from "@/lib/format";
-import { NO_WALLETS, readTestWith, readWallets } from "@/lib/wallets";
+import { LISTED_FIRST, readTestWith } from "@/lib/wallets";
 import { looksLikeKey } from "@/lib/secrets";
 import { can, denied } from "@/lib/permissions";
 import { orgAccess, requireApp, requireUser } from "@/lib/session";
@@ -118,9 +119,9 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   if ("error" in a) return a;
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
-  const listed = readWallets(form);
-  if (!listed.length) return { error: NO_WALLETS };
-  const testWith = readTestWith(form, listed);
+  const wallet = WalletProfileId.safeParse(form.get("wallet") ?? LISTED_FIRST);
+  if (!wallet.success) return { error: "Choose the name our wallet goes by in your app." };
+  const testWith = readTestWith(form);
   const hints = String(form.get("hints") ?? "")
     .trim()
     .slice(0, 4000);
@@ -143,9 +144,8 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   const funds = funding ? { funding } : {};
   // On an app that exists, the form's untouched choice (a new account, nothing sent) doesn't replace the saved one.
   const chosen = !existing || key || account.account === "kept" || account.fund.length > 0 ? account : {};
-  // Wallets ticked here are added to the app's; none is taken away from this form, and the first stays the brand.
-  const had = existing ? walletsOf(existing.settings) : [];
-  const wallets = [...had, ...listed.filter((w) => !had.includes(w))];
+  // The form's untouched wallet doesn't replace the saved one either.
+  const primary = !existing || wallet.data !== LISTED_FIRST ? { wallets: [wallet.data] } : {};
 
   let appId = existing?.id;
   if (!existing) {
@@ -161,13 +161,13 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
         host,
         // No chains are asked for: the ones the app uses are found as it is explored, and Settings can name them.
         // The wallets ticked are set below, where a wallet on a phone gets a start of its own and a look.
-        settings: { wallets, chains: [], ...chosen, ...funds },
+        settings: { wallets: [wallet.data], chains: [], ...chosen, ...funds },
         // Every test starts as a user whose wallet is connected; what the owner answered is the app's first notes.
         suite: { setup: CONNECTED, notes: withOwnerHints([], hints), signing: "allowed" },
         ...key,
       });
-  } else if (can(a.role, "apps.manage") && (wallets.join() !== existing.settings.wallets.join() || hints || funding || key || "account" in chosen)) {
-    const settings = { ...existing.settings, wallets, ...chosen, ...funds };
+  } else if (can(a.role, "apps.manage") && ("wallets" in primary || hints || funding || key || "account" in chosen)) {
+    const settings = { ...existing.settings, ...primary, ...chosen, ...funds };
     // The suite is changed as the row holds it now: a make may be writing notes to it.
     await updateApp(db(), existing.id, (now) => ({ settings, ...(hints ? { suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints) } } : {}), ...key }));
   }
@@ -175,11 +175,11 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   let looks: PhoneWalletId[] = [];
   if (testWith.length && (!existing || can(a.role, "apps.manage"))) {
     const [now] = await db().select({ settings: apps.settings }).from(apps).where(eq(apps.id, appId!));
-    const tested = now?.settings.testWith ?? [];
+    const had = now?.settings.testWith ?? [];
     ({ looks } = await setTestWith(
       db(),
       appId!,
-      TestWithId.options.filter((w) => tested.includes(w) || testWith.includes(w)),
+      TestWithId.options.filter((w) => had.includes(w) || testWith.includes(w)),
     ));
   }
   const hasTests = existing ? (await db().select({ id: tests.id }).from(tests).where(eq(tests.appId, existing.id)).limit(1)).length > 0 : false;
@@ -241,10 +241,10 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   // One entry per chain, and an RPC the user gave beats ours.
   const chains = [...new Map([...known, ...others].map((c) => [c.id, c])).values()];
 
-  // The wallets the app's users connect with. Our wallet goes by the first browser one; another is tested with copies of the tests, or with tests of its own on a phone.
-  const listed = readWallets(form);
-  if (!listed.length) return { error: NO_WALLETS };
-  const testWith = readTestWith(form, listed);
+  // Our wallet goes by one name in the app; another wallet is tested with copies of the tests.
+  const listed = WalletProfileId.safeParse(form.get("wallet"));
+  const testWith = readTestWith(form);
+  if (!listed.success) return { error: "Choose the name our wallet goes by in your app." };
 
   const key = keyIn ? readKey(keyIn) : removeKey ? { liveKeyEnc: null, liveKeyAddress: null } : undefined;
   if (key && "error" in key) return key;
@@ -286,7 +286,7 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
 
   const settings: AppSettings = {
     ...app.settings,
-    wallets: listed,
+    wallets: [listed.data],
     chains,
     ...account,
     funding: funding || undefined,

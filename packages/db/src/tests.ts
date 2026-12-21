@@ -3,28 +3,9 @@
  * Anything that needs a job returns ids; the caller sends the job.
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
-import {
-  brandOf,
-  canCopy,
-  DEFAULT_WALLET,
-  familyOf,
-  isPhone,
-  linesForWallet,
-  newId,
-  setupForWallet,
-  Suite,
-  Test,
-  WalletId,
-  WalletProfileId,
-  withStart,
-  type Fault,
-  type LineResult,
-  type PhoneWalletId,
-  type TestWithId,
-  type Verdict,
-} from "@dappdrill/core";
+import { canCopy, DEFAULT_WALLET, familyOf, isPhone, linesForWallet, newId, setupForWallet, Suite, Test, WalletId, WalletProfileId, withStart, type Fault, type LineResult, type PhoneWalletId, type TestWithId, type Verdict } from "@dappdrill/core";
 import type { Db } from "./client.js";
-import { apps, makes, testRuns, tests, type AppSettings, type RepairState, type RunStatus, type Trigger } from "./schema/app.js";
+import { apps, makes, testRuns, tests, type RepairState, type RunStatus, type Trigger } from "./schema/app.js";
 
 export type TestRow = typeof tests.$inferSelect;
 export type TestRunRow = typeof testRuns.$inferSelect;
@@ -104,10 +85,7 @@ export async function addTest(db: Conn, appId: string, test: Test, faults: Fault
 }
 
 /** The brand the app lists the default wallet as. */
-const listedAsOf = (app: { settings: Pick<AppSettings, "wallets"> }): WalletProfileId => brandOf(app.settings.wallets);
-
-/** The wallets an app's users connect with: as saved, and for an app saved before the list, its brand and the wallets it was tested with. */
-export const walletsOf = (settings: Pick<AppSettings, "wallets" | "testWith">): TestWithId[] => [...new Set([...(settings.wallets ?? []), ...(settings.testWith ?? [])])];
+const listedAsOf = (app: { settings: { wallets: WalletProfileId[] } }): WalletProfileId => app.settings.wallets[0] ?? "metamask";
 
 /** What a copy takes of its original: all a run reads, with the lines that name the default wallet's brand left for a repair to write for this one. */
 const taken = (t: TestRow, wallet: WalletId, listedAs: WalletProfileId) => ({
