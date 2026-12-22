@@ -349,5 +349,18 @@ describe("a check by code, on a page", () => {
       await s.page.evaluate(() => void setTimeout(() => document.body.append("Order filled"), 500));
       expect(await status({ kind: "all", of: [on, { kind: "shows", text: "Order filled" }], wait: undefined })).toBe("pass");
     });
+
+    it("leaves its place to another test when it is a long one, and ends as soon as it holds", async () => {
+      let rested = 0;
+      const rest: Running["rest"] = (wait) => (rested++, wait());
+      await s.page.evaluate(() => void setTimeout(() => document.body.append("Completed"), 6_000));
+      const t0 = Date.now();
+      expect(await status({ kind: "shows", text: "Completed", wait: 1_200 }, { rest })).toBe("pass");
+      expect(Date.now() - t0).toBeLessThan(12_000);
+      expect(rested).toBe(1);
+      expect(await status({ kind: "shows", text: "Completed", wait: 1_200 }, { rest })).toBe("pass");
+      expect(await status({ kind: "shows", text: "Refunded", wait: 1 }, { rest })).toBe("fail");
+      expect(rested).toBe(1);
+    }, 30_000);
   });
 });

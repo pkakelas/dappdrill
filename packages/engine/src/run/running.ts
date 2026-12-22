@@ -32,8 +32,15 @@ export interface Running {
   values?: string[];
   /** An action a model found already done is recorded as nothing to do. Not in a cleanup: what it finds depends on where the test stopped. */
   recordNothing?: boolean;
+  /** A long wait goes through this: another test may work meanwhile. */
+  rest?: Rest;
   signal?: AbortSignal;
 }
+
+/** Waits without holding the test's place among those at work. */
+export type Rest = <T>(wait: () => Promise<T>) => Promise<T>;
+/** A wait shorter than this isn't worth starting another test for. */
+export const REST_FROM_MS = 10_000;
 
 /**
  * How a line went, without the time and the cost: the walker adds those. `repair` is set when a run with no
@@ -58,15 +65,16 @@ export async function reviewRequest(run: Running, request: WalletRequest): Promi
   const { session, env } = run;
   const screenshot = await session.screenshot(`sign-${request.id}`);
   const ui = { buttonLabel: session.lastClickedLabel(), pageUrl: session.page.url(), screenshot };
-  const review = await env.reviewer
-    .review({ request, chains: env.chains, ui })
-    .catch((e) => debug(`signing review failed: ${e instanceof Error ? e.message : e}`));
+  const review = await env.reviewer.review({ request, chains: env.chains, ui }).catch((e) => debug(`signing review failed: ${e instanceof Error ? e.message : e}`));
   if (review) run.reviews.push(review);
 }
 
 /** What the wallet was asked to sign or send since this began, or with `latest` since the latest action did. */
 export const signRequests = (run: Running, latest = false): WalletRequest[] =>
-  run.session.wallet.requests().slice(latest ? (run.actedAt ?? run.since) : run.since).filter((r) => r.kind === "sign");
+  run.session.wallet
+    .requests()
+    .slice(latest ? (run.actedAt ?? run.since) : run.since)
+    .filter((r) => r.kind === "sign");
 
 /** The hash of the transaction a request sent, when it was approved and sent one. */
 export function sentHash(r: WalletRequest): Hex | undefined {

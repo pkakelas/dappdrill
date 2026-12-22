@@ -65,7 +65,7 @@ line done) through the callbacks each takes. Artifacts (videos, screenshots, tra
 
 Lines: an action is code when it has a recording (`run`), a check when it has an `expect` (`CodeAssert`: shows, hides,
 said, url, button, signed, not-signed, mined, changes, figures, no-error, and `any` / `all` of those; each may
-`wait`). A check can be as rich as the app needs: figures compared within a tolerance, a difference before and after,
+`wait`, half an hour at most: a slow bridge is a check that waits, not an action that sleeps). A check can be as rich as the app needs: figures compared within a tolerance, a difference before and after,
 any of several outcomes, what the wallet was asked in the whole test or (`latest`) by the latest action alone. A
 recorded step may be optional (done only when the page asks for it) and may name the row it acts in. The wallet
 approves a request to connect or to switch network the moment it comes, so a `refuse` step goes before the step that
@@ -110,8 +110,14 @@ verify with the reason. A wallet's build is pinned by version and sha256 in its 
 once with `pnpm wallets`, from `DAPPDRILL_WALLET_BUILDS` (a folder or URL prefix) before the wallet's own source. The
 design, and how to add a wallet: `docs/plans/wallets.md`.
 On new accounts a suite runs four tests at the same time, each in a browser of its own (`atOnce`, `--at-once n`, env
-`DAPPDRILL_AT_ONCE`); a test the key can't pay yet waits for another test's account to be sent back. On a kept
-account tests run one after another.
+`DAPPDRILL_AT_ONCE`), the ones that took longest the last time first; a test the key can't pay yet waits for another
+test's account to be sent back. A test that waits ten seconds or more (for a bridge, say) leaves its place to another
+meanwhile (`run/slots.ts`), so up to two browsers are open for each place. Tests whose account holds nothing and that
+never sign share one account and one setup (`shares` in `run/suite.ts`), when the setup signs nothing either: each
+goes on in a browser of its own from what the setup saved, and one that ends Couldn't verify is run again on a start
+of its own. When a server the page asks answers 429 with a Retry-After (`browser/limits.ts`; a sign-in service asked
+too often), nothing opens the app until then, and what it cut off is done once more. On a kept account tests run one
+after another.
 
 Organizations: apps, test wallets, domains and integrations belong to an organization (Better Auth's
 organization plugin; tables `organization`, `member`, `invitation`). Roles are owner / admin / member, and
@@ -141,10 +147,10 @@ A run asked against another deploy goes only to the app's own host or one its or
 - Never bypass CAPTCHAs or bot checks. If blocked, report it as blocked.
 - UI copy is plain: no "AI" badges or gradients, and "simulate" only means transaction simulation.
   A test's outcome is Passed / Failed / Couldn't verify (plus Running, Queued, Stopped, Not run yet). A failure
-  is run once more before it counts. Couldn't verify is for a run nobody can call a pass or a fail: a line that
-  isn't code yet or no longer fits the page (the test is repaired), a check that couldn't be decided, our own side
-  breaking. A test kept because it fails every time on a fault of the app is a bug found, and says what was
-  expected and what the app did.
+  is run once more before it counts, unless the test, unchanged, failed at the same line the last time. Couldn't
+  verify is for a run nobody can call a pass or a fail: a line that isn't code yet or no longer fits the page
+  (the test is repaired), a check that couldn't be decided, our own side breaking. A test kept because it fails
+  every time on a fault of the app is a bug found, and says what was expected and what the app did.
 - Keep it clean, but don't overengineer: small modules, few abstractions, comments only where they help.
 - A run calls no model. Three models work only while tests are made or repaired: thinking `claude-opus-5-5`
   (env `DAPPDRILL_MODEL`) looks around an app and takes the second look at a test that fails; fast

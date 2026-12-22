@@ -2,6 +2,7 @@
 import path from "node:path";
 import { newId, type Blocked, type DrillEvent, type DrillEventSink } from "@dappdrill/core";
 import { cloudflareTrace, detectBotCheck } from "../browser/access.js";
+import { settle } from "../agent/tools.js";
 import { createSession, type EngineSession, type SessionOptions } from "../runtime.js";
 import type { Env } from "./env.js";
 
@@ -33,13 +34,28 @@ export const sinkOf =
     else if (e.type === "did" || (e.type === "log" && e.level !== "info")) await env.sink(e);
   };
 
-/** Challenges often load a moment after the page; look twice before calling the page clean. */
-export async function landingBotCheck(session: EngineSession): Promise<Blocked | undefined> {
+/** How long a page that keeps loading gets before the second look at it. */
+const LANDING_MS = 2_500;
+
+/**
+ * Challenges often load a moment after the page: look, let the page come to rest, and look again before calling it
+ * clean. A run is `quick`: it goes on once the page is at rest, and a challenge that comes later still is caught by
+ * `lateBotCheck` where the run stops.
+ */
+export async function landingBotCheck(session: EngineSession, quick = false): Promise<Blocked | undefined> {
   const first = await detectBotCheck(session.page);
   if (first) return withTrace(session, first);
-  await session.page.waitForTimeout(2_500);
+  if (quick) await session.page.waitForLoadState("networkidle", { timeout: LANDING_MS }).catch(() => {});
+  else await session.page.waitForTimeout(LANDING_MS);
+  await settle(session);
   const again = (await detectBotCheck(session.page)) ?? (await emptyPage(session));
   return again && withTrace(session, again);
+}
+
+/** A challenge that is there now, for a run whose first line didn't go through. */
+export async function lateBotCheck(session: EngineSession): Promise<Blocked | undefined> {
+  const block = await detectBotCheck(session.page).catch(() => undefined);
+  return block && withTrace(session, block);
 }
 
 /** Names Cloudflare's edge and sliver on a Cloudflare block, so "did a fix work" is visible per run. */

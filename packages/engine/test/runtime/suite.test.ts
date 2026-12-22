@@ -294,14 +294,13 @@ describe("tests at the same time", () => {
   }
   const six = ["a", "b", "c", "d", "e", "f"];
 
-  it("runs so many tests at once on new accounts, each on an account of its own, and keeps the list's order in the result", async () => {
+  it("runs so many tests at once on new accounts, and keeps the list's order in the result", async () => {
     const seen = slowly();
     const finished: string[] = [];
     const out = await runSuite({ target: target({ account: "new" }), suite: Suite.parse({ setup, tests: six.map(test) }), artifactsDir, atOnce: 3 }, () => {}, { onTest: (r) => void finished.push(r.testId) });
     expect(seen.most).toBe(3);
     expect(out.tests.map((t) => [t.testId, t.outcome])).toEqual(six.map((id) => [id, "passed"]));
     expect([...finished].sort()).toEqual(six);
-    expect(new Set(ran.mock.calls.map((c) => address(c[0]))).size).toBe(6);
   }, 60_000);
 
   it("runs four at once when nobody says how many", async () => {
@@ -358,6 +357,117 @@ describe("tests at the same time", () => {
     // The two that had started ran to their end; none of the other four began.
     expect(ended).toBe(ran.mock.calls.length);
     expect(ran.mock.calls.length).toBeLessThanOrEqual(2);
+  }, 60_000);
+});
+
+describe("what makes a suite quicker", () => {
+  const signs = (id: string) => Test.parse({ ...test(id), steps: [{ type: "action", by: "code", do: "Sign in.", run: [{ kind: "wallet", respond: "approve" }] }] });
+  const run = (tests: Test[], more: Partial<Parameters<typeof runSuite>[0]> = {}, progress = {}) => runSuite({ target: target({ account: "new" }), suite: Suite.parse({ setup, tests }), artifactsDir, atOnce: 1, ...more }, () => {}, progress);
+  const accounts = () => ran.mock.calls.map((c) => address(c[0]));
+
+  it("signs in once for the tests whose account holds nothing and never signs, and once more for each that signs", async () => {
+    const out = await run([test("a"), signs("signer"), test("b"), test("c")]);
+    expect(out.tests.map((t) => [t.testId, t.outcome])).toEqual(["a", "signer", "b", "c"].map((id) => [id, "passed"]));
+    expect(setupOrReset).toHaveBeenCalledTimes(2);
+    const [a, signer, b, c] = accounts();
+    expect([b, c]).toEqual([a, a]);
+    expect(signer).not.toBe(a);
+    // Each still opens a browser of its own, from where the one setup left it.
+    expect(new Set([0, 2, 3].map((i) => ran.mock.calls[i]![2].storageState)).size).toBe(1);
+  }, 60_000);
+
+  it("shares nothing when the setup itself signed, so the app's server may know the account", async () => {
+    setupOrReset.mockImplementation(async (_env, lines, opts) => ({ steps: lines.steps.map(() => pass), storageState: opts.saveTo, signed: true }));
+    await run([test("a"), test("b"), test("c")]);
+    expect(new Set(accounts()).size).toBe(3);
+  }, 60_000);
+
+  it("runs a test that didn't pass on the shared account again on one of its own", async () => {
+    ran.mockImplementationOnce(async (_env, t) => result(t.id, { outcome: "failed", reason: "Not there." }));
+    ran.mockImplementationOnce(async (_env, t) => result(t.id));
+    ran.mockImplementationOnce(async (_env, t) => result(t.id, { outcome: "unverified", reason: "Not as recorded." }));
+    const out = await run([test("a"), test("b")]);
+    expect(out.tests.map((t) => [t.outcome, t.rerun])).toEqual([
+      ["passed", true],
+      ["passed", false],
+    ]);
+    const [a, again, b, own] = accounts();
+    expect(b).toBe(a);
+    expect(new Set([a, again, own]).size).toBe(3);
+  }, 60_000);
+
+  it("doesn't run a failure again when the test failed at the same line the last time", async () => {
+    const fail = LineResult.parse({ status: "fail", by: "code", note: "Not there." });
+    const failed = (at: number) => ({ outcome: "failed" as const, steps: [0, 1].map((i) => (i === at ? fail : pass)), durationMs: 1 });
+    ran.mockImplementation(async (_env, t) => result(t.id, failed(1)));
+    const out = await run([test("known"), test("elsewhere"), test("new")], { last: { known: failed(1), elsewhere: failed(0) } });
+    expect(out.tests.map((t) => [t.testId, t.outcome, t.rerun])).toEqual([
+      ["known", "failed", false],
+      ["elsewhere", "failed", true],
+      ["new", "failed", true],
+    ]);
+  }, 60_000);
+
+  it("waits when a server asks for fewer requests, and does again what that cut off, which counts for nothing", async () => {
+    const until: number[] = [];
+    const cutOff = (opts: { onLimit?: (l: { host: string; until: number }) => void }) => {
+      until.push(Date.now() + 700);
+      opts.onLimit?.({ host: "sign-in.example", until: until.at(-1)! });
+    };
+    const began: number[] = [];
+    setupOrReset.mockImplementationOnce(async (_env, lines, opts) => {
+      cutOff(opts);
+      return { steps: lines.steps.map(() => pass), why: "Not signed in.", stuck: { reason: "Not signed in." } };
+    });
+    ran.mockImplementation(async (_env, t, opts) => {
+      began.push(Date.now());
+      if (began.length > 1) return result(t.id);
+      cutOff(opts);
+      return result(t.id, { outcome: "failed", reason: "The page threw an error: TypeError: Failed to fetch" });
+    });
+    const said: DrillEvent[] = [];
+    const out = await runSuite({ target: target({ account: "new" }), suite: Suite.parse({ setup, tests: [test("a"), test("b")] }), artifactsDir, atOnce: 1 }, (e) => void said.push(e));
+    expect(out.tests.map((t) => [t.outcome, t.rerun, t.firstReason])).toEqual([
+      ["passed", false, undefined],
+      ["passed", false, undefined],
+    ]);
+    expect(setupOrReset).toHaveBeenCalledTimes(2);
+    expect(began[0]!).toBeGreaterThanOrEqual(until[0]!);
+    expect(began[1]!).toBeGreaterThanOrEqual(until[1]!);
+    expect(said.filter((e) => e.type === "log" && e.message.startsWith("sign-in.example was asked too often"))).toHaveLength(2);
+  }, 60_000);
+
+  it("doesn't wait for a server that shuts us out for long, nor twice for one test", async () => {
+    ran.mockImplementation(async (_env, t, opts) => {
+      opts.onLimit?.({ host: "sign-in.example", until: Date.now() + (t.id === "long" ? 3_600_000 : 100) });
+      return result(t.id, { outcome: "unverified", reason: "Not reached." });
+    });
+    const out = await run([signs("long"), signs("often")]);
+    expect(out.tests.map((t) => t.outcome)).toEqual(["unverified", "unverified"]);
+    expect(ran.mock.calls.map((c) => c[1].id)).toEqual(["long", "often", "often"]);
+  }, 60_000);
+
+  it("starts the tests that take longest first, by the last run or by the time their code waits, and keeps the list's order in the result", async () => {
+    const waits = Test.parse({ ...test("bridge"), steps: [{ type: "action", by: "code", do: "Wait for the bridge.", run: [{ kind: "wait", until: "ms", ms: 90_000 }] }] });
+    const out = await run([test("short"), waits, test("slow")], { last: { slow: { outcome: "passed", steps: [], durationMs: 120_000 } } });
+    expect(ran.mock.calls.map((c) => c[1].id)).toEqual(["slow", "bridge", "short"]);
+    expect(out.tests.map((t) => t.testId)).toEqual(["short", "bridge", "slow"]);
+  }, 60_000);
+
+  it("runs another test while one only waits, on new accounts and never on a kept one", async () => {
+    const log: string[] = [];
+    ran.mockImplementation(async (_env, t, opts) => {
+      log.push(`${t.id} starts`);
+      const wait = () => new Promise<void>((done) => setTimeout(done, 300));
+      if (t.id === "a") await (opts.rest ? opts.rest(wait) : wait());
+      log.push(`${t.id} ends`);
+      return result(t.id);
+    });
+    await run([test("a"), test("b")]);
+    expect(log).toEqual(["a starts", "b starts", "b ends", "a ends"]);
+    log.length = 0;
+    await run([test("a"), test("b")], { target: target({ account: "kept", accounts: ACCOUNTS }) });
+    expect(log).toEqual(["a starts", "a ends", "b starts", "b ends"]);
   }, 60_000);
 });
 

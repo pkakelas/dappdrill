@@ -59,6 +59,8 @@ export interface ReplayScriptOptions {
   /** Continue on the page the session is on instead of opening the script's start URL. */
   here?: boolean;
   runId?: string;
+  /** Goes around a recorded wait of a fixed time, so the caller can do something else meanwhile. */
+  pause?: (ms: number, wait: () => Promise<void>) => Promise<void>;
   signal?: AbortSignal;
   log?: (message: string) => void;
 }
@@ -243,8 +245,11 @@ async function runStep(ctx: StepContext, env: RunEnv): Promise<string | undefine
       return;
     }
     case "wait": {
-      if (step.until === "ms") await page.waitForTimeout(step.ms ?? 1000);
-      else if (step.until === "idle") await page.waitForLoadState("networkidle", { timeout }).catch(() => {});
+      if (step.until === "ms") {
+        const ms = step.ms ?? 1000;
+        const wait = () => page.waitForTimeout(ms);
+        await (env.opts.pause ? env.opts.pause(ms, wait) : wait());
+      } else if (step.until === "idle") await page.waitForLoadState("networkidle", { timeout }).catch(() => {});
       else
         await page
           .getByText(applyParams(step.text ?? "", params))

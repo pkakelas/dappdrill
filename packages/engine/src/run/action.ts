@@ -13,7 +13,7 @@ import { debug } from "./session.js";
 import { NEEDS_PHONE, replayScript } from "../replay/replay.js";
 import type { AgentTool, Llm } from "../types.js";
 import { underpriced, unpaid } from "../wallet/errors.js";
-import { lines, NOT_AS_RECORDED, NOT_CODE, NOTHING_TO_DO, reviewRequest, type Running, type Went } from "./running.js";
+import { lines, NOT_AS_RECORDED, NOT_CODE, NOTHING_TO_DO, REST_FROM_MS, reviewRequest, type Running, type Went } from "./running.js";
 import { SAID } from "../agent/said.js";
 import { LlmError } from "../agent/llm-common.js";
 
@@ -29,7 +29,11 @@ export async function doAction(run: Running, index: number): Promise<Went> {
 
 /** Why our wallet couldn't pay for a request made after the first `asked`, when one failed for that. */
 const unpaidSince = (wallet: Running["session"]["wallet"], asked: number) =>
-  wallet.requests().slice(asked).map((r) => unpaid(r, wallet.address())).find(Boolean);
+  wallet
+    .requests()
+    .slice(asked)
+    .map((r) => unpaid(r, wallet.address()))
+    .find(Boolean);
 
 async function act(run: Running, index: number): Promise<Went> {
   const { wallet } = run.session;
@@ -66,7 +70,7 @@ async function replay(run: Running, actions: BrowserAction[]): Promise<{ ok: boo
     refused ??= run.refuseApprove?.(pending.request);
     return refused ? ("reject" as const) : ("default" as const);
   };
-  const r = await replayScript(session, script, { here: true, reviewer: env.reviewer, inbox: env.inbox, signal: run.signal, log: debug, hooks: { respond } });
+  const r = await replayScript(session, script, { here: true, reviewer: env.reviewer, inbox: env.inbox, signal: run.signal, log: debug, hooks: { respond }, pause: (ms, wait) => (run.rest && ms >= REST_FROM_MS ? run.rest(wait) : wait()) });
   run.reviews.push(...r.signingReviews);
   return refused ? { ok: false, error: refused } : { ok: r.completed, error: r.error };
 }
@@ -118,11 +122,7 @@ async function ladder(run: Running, index: number, recorder: Recorder, broke?: s
   // The quick model's word isn't enough to call an action undoable: the fast model gets it too.
   if (!done?.ok && !state.blocked && !noFunds()) {
     llm = env.fastLlm();
-    state.hint = done
-      ? `A quicker attempt gave up: ${done.reason}`
-      : state.error
-        ? "A quicker attempt stopped on an error of its own before finishing."
-        : "A quicker attempt ran out of turns before finishing.";
+    state.hint = done ? `A quicker attempt gave up: ${done.reason}` : state.error ? "A quicker attempt stopped on an error of its own before finishing." : "A quicker attempt ran out of turns before finishing.";
     done = await attempt(run, index, llm, FAST_TURNS, state);
   }
 
@@ -196,7 +196,9 @@ async function attempt(run: Running, index: number, llm: Llm, maxTurns: number, 
     "",
     "The page now:",
     formatSnapshot(await takeSnapshot(session.page, { maxChars: 9_000 })),
-  ].filter(Boolean).join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   state.error = undefined;
   let res: Awaited<ReturnType<Llm["runAgent"]>>;

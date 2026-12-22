@@ -16,6 +16,7 @@ import { launchContext, type LaunchedContext } from "./launch.js";
 import { recordRpc } from "./rpc-log.js";
 import { Said } from "./said.js";
 import { installResponses, installStorage } from "./setup.js";
+import { Limits } from "./limits.js";
 import { Traffic } from "./traffic.js";
 
 export interface SessionOptions {
@@ -55,6 +56,8 @@ export interface EngineSession extends DrillSession {
   touch(): void;
   /** The page's non-RPC requests per host, for explaining a scan that found nothing. */
   readonly traffic: Traffic;
+  /** Servers that asked the page to come back later. */
+  readonly limits: Limits;
   /** Every line of text the page showed, and when. */
   readonly said: Said;
   /**
@@ -147,6 +150,7 @@ class Session implements EngineSession {
   readonly console: ConsoleEntry[] = [];
   readonly rpc: RpcLogEntry[] = [];
   readonly traffic = new Traffic();
+  readonly limits = new Limits();
   readonly said = new Said();
   readonly artifactsDir: string;
   emit: DrillEventSink;
@@ -212,6 +216,7 @@ class Session implements EngineSession {
 
     context.on("page", (p) => this.watchPage(p));
     this.page = await context.newPage();
+    await this.limits.watch(context, this.page);
 
     const interval = this.opts.frameIntervalMs ?? 1500;
     if (interval > 0) this.frameTimer = setInterval(() => void this.captureFrame(), interval);
@@ -220,6 +225,7 @@ class Session implements EngineSession {
   async carryOn(emit: DrillEventSink): Promise<void> {
     await this.wallet.settled?.();
     this.page = await this.context.newPage();
+    await this.limits.watch(this.context, this.page);
     // The app's page, and any the app opened beside it. The wallet keeps its own.
     const old = this.context.pages().filter((p) => p !== this.page && !this.wallet.owns(p));
     for (const page of old) await page.close();

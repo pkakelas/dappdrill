@@ -5,16 +5,16 @@
  * `byModel`, and then a model does such a line and what it did comes back as the recording.
  */
 import { fillValues, goalText, LineResult, outcomeOf, sentence, urlOnApp, type Action, type Check, type SigningReview, type Suite, type SetupStuck, type Test, type TestResult, type WalletRequest } from "@dappdrill/core";
-import { settle } from "../agent/tools.js";
+import type { Limit } from "../browser/limits.js";
 import { saveState, type EngineSession } from "../browser/session.js";
 import { NO_FUNDS } from "../wallet/errors.js";
 import type { Env } from "./env.js";
-import { debug, EMPTY_PAGE, landingBotCheck, openSession, plain, sinkOf } from "./session.js";
+import { debug, EMPTY_PAGE, landingBotCheck, lateBotCheck, openSession, plain, sinkOf } from "./session.js";
 import { doAction } from "./action.js";
 import { checkByCode, readBefore, unreadBefore } from "./code-check.js";
 import { checkByModel } from "./llm-check.js";
 import { pageText } from "./page.js";
-import { NOT_CODE, type Running, type Went } from "./running.js";
+import { NOT_CODE, type Rest, type Running, type Went } from "./running.js";
 
 export interface RunOptions {
   artifactsDir: string;
@@ -31,6 +31,10 @@ export interface RunOptions {
    * what it did comes back in the line's `recorded`. Missing on every run: no model is called.
    */
   byModel?: boolean;
+  /** How a long wait lets another test work meanwhile. */
+  rest?: Rest;
+  /** It didn't get all the way through, and a server the page asks had told it to come back later. */
+  onLimit?: (limit: Limit) => void;
   signal?: AbortSignal;
   /** As each line finishes. */
   onLine?: (index: number, result: LineResult) => void;
@@ -87,7 +91,7 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
       asked = session.wallet.requests().length;
     }
     await session.page.goto(urlOnApp(what.startPath, env.target.url), { waitUntil: "domcontentloaded" });
-    const block = await landingBotCheck(session);
+    const block = await landingBotCheck(session, !opts.byModel);
     if (block) return { ...out, blocked: block.reason };
     const run: Running = {
       env,
@@ -104,9 +108,9 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
       byModel: opts.byModel,
       values: what.values,
       recordNothing: true,
+      rest: opts.rest,
       signal: opts.signal,
     };
-    await settle(session);
     await readBefore(run);
     const unread = unreadBefore(run);
     if (unread) {
@@ -153,6 +157,11 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
         out.steps[i] = result;
         opts.onLine?.(i, result);
         if (result.status === "pass") continue;
+        // Nothing has gone through yet: a challenge that came up after the landing is why, not the test.
+        if (!stopped && !out.steps.slice(0, i).some((s) => s.status === "pass")) {
+          const late = await lateBotCheck(session);
+          if (late) return { ...out, blocked: late.reason };
+        }
         if (repair && !stopped) out.repairable = true;
         stopped = true;
         // An action we couldn't do leaves nothing for the checks after it to look at: they'd fail on the app for our
@@ -179,6 +188,8 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
     if (threw !== undefined) throw threw;
     if (!stopped) leaveOpen = (await then?.(session)) === "leave open";
   } finally {
+    const limit = session.limits.last();
+    if (limit && (out.steps.some((s) => s.status !== "pass") || session.console.some((c) => c.level === "pageerror"))) opts.onLimit?.(limit);
     out.pageErrors = session.console.filter((c) => c.level === "pageerror").map((c) => c.text.split("\n")[0]!);
     out.asked = [
       ...new Set(
@@ -248,14 +259,14 @@ export const SETUP_GOAL = "Start every test as a user who is already in.";
 /**
  * Does the setup, or the reset (`as` says which, for its lines' pictures and whoever does them), and saves
  * where it left the browser. `storageState` is set when every line was done. When a run with no model stopped
- * on a line a repair would do, `stuck.fix` is "repair". With `leaveOpen` nothing is saved: the browser itself is
+ * on a line a repair would do, `stuck.fix` is "repair". `signed`: the app had the account sign something on the way. With `leaveOpen` nothing is saved: the browser itself is
  * handed back in `session`, for the one test that goes on in it and closes it.
  */
 export async function runSetup(
   env: Env,
   setup: NonNullable<Suite["setup"]>,
   opts: RunOptions & { saveTo: string; leaveOpen?: boolean; as?: { id: string; name: string; goal: string } },
-): Promise<{ steps: LineResult[]; storageState?: string; session?: EngineSession; why?: string; stuck?: SetupStuck }> {
+): Promise<{ steps: LineResult[]; storageState?: string; session?: EngineSession; signed?: boolean; why?: string; stuck?: SetupStuck }> {
   const what: Walkable = { ...(opts.as ?? { id: "setup", name: "Setup", goal: SETUP_GOAL }), ...setup };
   let saved = false;
   const walked = await walk(env, what, opts, async (session) => {
@@ -264,7 +275,7 @@ export async function runSetup(
     saved = true;
   });
   if (walked.session) return { steps: walked.steps, session: walked.session };
-  if (saved) return { steps: walked.steps, storageState: opts.saveTo };
+  if (saved) return { steps: walked.steps, storageState: opts.saveTo, signed: walked.asked.includes("sign") };
   const at = walked.steps.findIndex((s) => s.status !== "pass");
   if (walked.blocked === EMPTY_PAGE) return { steps: walked.steps, why: EMPTY_PAGE, stuck: { reason: EMPTY_PAGE } };
   if (walked.blocked) return { steps: walked.steps, why: `Blocked: ${walked.blocked}`, stuck: { reason: `The app shut us out: ${walked.blocked}` } };

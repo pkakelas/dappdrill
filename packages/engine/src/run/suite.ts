@@ -3,14 +3,15 @@
  * wallet nobody has seen, paid from the owner's key what the test starts with and taken through the
  * setup; what the test leaves on it is sent back to that key. On a kept account the setup is done once
  * and the suite's reset lines put the account back before each test. A failure is run once more before
- * it counts, and a run that broke on our side is tried once more quietly before the test is called
- * Couldn't verify. On new accounts several tests run at the same time; a kept account is one user, so
- * its tests go one after another. A suite whose tests are of several wallets runs them a wallet at a time,
+ * it counts, unless the test failed at the same line the last time, and a run that broke on our side is tried once more quietly before the test is called
+ * Couldn't verify. On new accounts several tests run at the same time, one that only waits making room for
+ * another; a kept account is one user, so its tests go one after another. A suite whose tests are of several wallets runs them a wallet at a time,
  * each from that wallet's own setup (by-wallet.ts).
  */
 import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout } from "node:timers/promises";
 import { privateKeyToAccount } from "viem/accounts";
 import {
   DEFAULT_WALLET,
@@ -32,11 +33,13 @@ import {
   type WalletId,
   type WalletRequest,
 } from "@dappdrill/core";
+import type { Limit } from "../browser/limits.js";
 import { phoneCount } from "../phone/pool.js";
 import type { Hex } from "../types.js";
 import { byWallet, type WalletTurn } from "./by-wallet.js";
 import { fundAccount, newAccounts, openEnv, withAccounts, withoutFallback, type Accounts, type AccountSeed, type Env } from "./env.js";
 import { debug, plain } from "./session.js";
+import { Slots } from "./slots.js";
 import { sendBack } from "./sweep.js";
 import { runSetup, runTest, SETUP_GOAL, type RunOptions } from "./test.js";
 
@@ -51,10 +54,19 @@ export interface RunSuiteInput {
    * or what DAPPDRILL_AT_ONCE says. On a kept account it is always one.
    */
   atOnce?: number;
+  /**
+   * How each test went the last time, by its id, for a test whose lines are still the same. Tests that take longest
+   * start first, and one that fails where it failed the last time isn't run again to make sure of it.
+   */
+  last?: Record<string, Pick<TestResult, "outcome" | "steps" | "durationMs">>;
 }
 
 /** How many tests run at the same time when nobody says. */
 const AT_ONCE = 4;
+/** A server that shuts us out for longer isn't waited for. */
+const LONGEST_CALM_MS = 15 * 60_000;
+/** How many browsers may be open for each test at work: a test that waits for a bridge leaves its place to another. */
+const OPEN_PER_PLACE = 2;
 
 /** What a run tells its caller. With several tests at the same time, the lines of one come between the lines of another. */
 export interface SuiteProgress {
@@ -79,6 +91,8 @@ export interface Fresh {
   /** Why there is no clean start. Nothing can be run on it then. */
   why?: string;
   stuck?: SetupStuck;
+  /** The app had the account sign something during the setup, so its server may know the account. */
+  signed?: boolean;
   /** The key couldn't pay the new account. It may yet, once another test has sent back what it holds. */
   unpaid?: boolean;
 }
@@ -101,8 +115,11 @@ export interface OpenSuite {
    * Kept account: the same env, after the suite's reset lines when it has them.
    */
   fresh(onLine?: RunOptions["onLine"], own?: Fund[]): Promise<Fresh>;
-  /** fresh() with what the test starts with, then runTest. `more` is laid over the start's opts: a prove run passes `{ byModel: false }`. */
-  run(test: Test, more?: Partial<Pick<RunOptions, "onLine" | "byModel">>): Promise<TestResult>;
+  /**
+   * fresh() with what the test starts with, then runTest. `more` is laid over the start's opts: a prove run passes
+   * `{ byModel: false }`. Tests that can't tell share one account and its setup (see `shares`), unless `alone`.
+   */
+  run(test: Test, more?: Partial<Pick<RunOptions, "onLine" | "byModel" | "rest">> & { alone?: boolean }): Promise<TestResult>;
   /** A start taken with fresh() is done with: what its new account holds goes back to the key while the next one starts. run() does this itself. */
   finished(start: Fresh): void;
   /** Sends back what the new accounts still hold, then closes the chains. */
@@ -151,7 +168,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     made.push(accounts);
     return withAccounts(env, accounts);
   };
-  /** Transfers back still on their way. The next account is paid once they have landed, so the key holds what it held. */
+  /** Transfers back still on their way: a key that is short of money waits for them. */
   const returning = new Set<Promise<void>>();
   const giveBack = (accounts: Accounts): Promise<void> => {
     if (!seed) return Promise.resolve();
@@ -187,6 +204,26 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
   // account the setup is one test's alone, so that test goes on in the setup's browser. The default wallet opens at
   // once, and a phone keeps its wallet either way.
   const goesOn = !kept && wallet !== DEFAULT_WALLET && !isPhone(wallet);
+  /** When a server the app needs lets us in again, after it told a page to come back later. */
+  let quietUntil = 0;
+  /** Waits for that. A stopped run doesn't. */
+  const calm = async () => {
+    for (let ms = quietUntil - Date.now(); ms > 0; ms = quietUntil - Date.now()) await setTimeout(ms, undefined, { signal });
+  };
+  /**
+   * What was just done was cut off by a server that asks for fewer requests. That was our doing and says nothing about
+   * the app, so nothing opens the app until the server lets us in again. False when that is too long to wait for.
+   */
+  const hold = async (limit: Limit): Promise<boolean> => {
+    const ms = limit.until - Date.now();
+    if (ms > LONGEST_CALM_MS) return false;
+    if (ms > 0 && limit.until > quietUntil) {
+      quietUntil = limit.until + 1_000;
+      await say(`${limit.host} was asked too often and wants us back in ${Math.round(ms / 1000)} seconds. The tests wait for that, and what it cut off is done again.`);
+    }
+    return true;
+  };
+
   let starts = 0;
   /** A start from nothing on `on`: a new account is paid first, then the setup is done in a browser of its own, left open for a test `toRun`. */
   const begin = async (on: Env, fund: Fund[], onLine?: RunOptions["onLine"], toRun = false): Promise<Fresh> => {
@@ -195,8 +232,6 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     if (!kept) {
       if (fund.some((f) => !paid.includes(f))) paid.push(...fund);
       try {
-        // An account that is paid nothing has nothing to wait for.
-        if (fund.length) await Promise.all(returning);
         await fundAccount(env.chains, { fundedKey, fund }, privateKeyToAccount(on.target.accounts!.A as Hex).address);
       } catch (e) {
         if (signal?.aborted) throw e;
@@ -207,16 +242,25 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
       }
     }
     if (!suite.setup) return { env: on, opts };
-    const done = await runSetup(on, suite.setup, {
-      ...opts,
-      refuseApprove: suite.signing === "refused" ? refused : asked(on),
-      saveTo: path.join(artifactsDir, n === 1 ? `setup-state${suffix}.json` : `setup-state${suffix}-${n}.json`),
-      leaveOpen: toRun && goesOn,
-      onLine,
-      as: n === 1 ? undefined : { id: `setup-${n}`, name: "Setup", goal: SETUP_GOAL },
-    });
+    let limit: Limit | undefined;
+    const setUp = () =>
+      runSetup(on, suite.setup!, {
+        ...opts,
+        onLimit: (l) => (limit = l),
+        refuseApprove: suite.signing === "refused" ? refused : asked(on),
+        saveTo: path.join(artifactsDir, n === 1 ? `setup-state${suffix}.json` : `setup-state${suffix}-${n}.json`),
+        leaveOpen: toRun && goesOn,
+        onLine,
+        as: n === 1 ? undefined : { id: `setup-${n}`, name: "Setup", goal: SETUP_GOAL },
+      });
+    await calm();
+    let done = await setUp();
+    if (limit && (await hold(limit))) {
+      await calm();
+      done = await setUp();
+    }
     if (done.session) return { env: on, opts: { ...opts, session: done.session }, setup: done.steps };
-    if (done.storageState) return { env: on, opts: { ...opts, storageState: done.storageState }, setup: done.steps };
+    if (done.storageState) return { env: on, opts: { ...opts, storageState: done.storageState }, setup: done.steps, signed: done.signed };
     return { env: on, opts, setup: done.steps, why: `The setup didn't finish. ${done.why}`, stuck: done.stuck };
   };
 
@@ -236,7 +280,15 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
   const next = async (onLine?: RunOptions["onLine"], own?: Fund[], toRun = false): Promise<Fresh> => {
     if (!kept) {
       const fund = fundsFor(env.target.fund, own);
-      if (!waiting || !sameFund(fund, firstFund)) return begin(another(), fund, onLine, toRun);
+      if (!waiting || !sameFund(fund, firstFund)) {
+        const coming = [...returning];
+        const start = await begin(another(), fund, onLine, toRun);
+        if (!start.unpaid || !coming.length) return start;
+        // The key may be short only of what was on its way back to it.
+        await Promise.all(coming);
+        signal?.throwIfAborted();
+        return begin(another(), fund, onLine, toRun);
+      }
       const taken = waiting;
       waiting = undefined;
       return taken;
@@ -255,17 +307,36 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
   /** The runs going on that may hold the key's money, each until what its account held is back with the key. */
   const holding = new Set<Promise<void>>();
 
+  /**
+   * The start that tests share. An account that holds nothing and never signed is only an address: the app has
+   * nothing to remember it by, so to these tests one account is as new as the next, and each still has a browser
+   * of its own that starts where the setup left it. It saves a sign-in for every one of them. An email login is
+   * one user the app does remember, so a suite with an inbox shares nothing.
+   */
+  let common: Promise<Fresh> | undefined;
+  const shares = (test: Test): boolean => !kept && !more.byModel && !goesOn && !env.inbox && !isPhone(wallet) && !!suite.setup && !fundsFor(env.target.fund, test.fund).length && neverSigns(test);
+  const startOf = async (test: Test, alone: boolean): Promise<{ start: Fresh; shared: boolean }> => {
+    if (alone || !shares(test)) return { start: await next(undefined, test.fund, true), shared: false };
+    const mine = !common;
+    const start = await (common ??= next(undefined, test.fund, true));
+    if (!start.why && !start.signed) return { start, shared: true };
+    // It signed in with a signature, or didn't get through: whoever made it uses it, and the others make their own.
+    return { start: mine ? start : await next(undefined, test.fund, true), shared: false };
+  };
+
   /** What breaks on our side gets one more try, on another clean start. */
-  const run = async (test: Test, over: Parameters<OpenSuite["run"]>[1] = {}, retry = true): Promise<TestResult> => {
+  const run = async (test: Test, over: Parameters<OpenSuite["run"]>[1] = {}, retry = true, waits = true): Promise<TestResult> => {
     const t0 = Date.now();
     let start: Fresh | undefined;
+    let shared = false;
+    let again = false;
     let back!: () => void;
     const held = new Promise<void>((done) => (back = done));
     const pays = !!seed && fundsFor(env.target.fund, test.fund).length > 0;
     try {
       for (;;) {
         if (pays) holding.add(held);
-        start = await next(undefined, test.fund, true);
+        ({ start, shared } = await startOf(test, over.alone === true));
         if (!start.unpaid) break;
         // The key couldn't pay it. With tests running beside this one, the key's money may be on their
         // accounts: once one of them has sent it back, this one starts again.
@@ -275,8 +346,12 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
         signal?.throwIfAborted();
       }
       if (start.why) return unstarted(test, start, Date.now() - t0);
-      const result = await runTest(framesOf(start.env, test.id), test, { ...start.opts, onLine: over.onLine, byModel: over.byModel ?? start.opts.byModel });
-      return { ...result, reset: start.reset ?? [] };
+      await calm();
+      let limit: Limit | undefined;
+      const result = await runTest(framesOf(start.env, test.id), test, { ...start.opts, onLine: over.onLine, byModel: over.byModel ?? start.opts.byModel, rest: over.rest, onLimit: (l) => (limit = l) });
+      again = waits && !!limit && (await hold(limit));
+      // Nobody can call it a pass or a fail: a start of its own says whether the shared one was why.
+      if (!again && (!shared || result.outcome !== "unverified")) return { ...result, reset: start.reset ?? [] };
     } catch (e) {
       if (signal?.aborted) throw e;
       debug(`${test.name} broke on our side: ${plain(e)}`);
@@ -285,13 +360,15 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
       // Closed by the test already, unless it broke before it got to its browser.
       await start?.opts.session?.close().catch((e) => debug(`the browser of ${test.name} didn't close: ${plain(e)}`));
       // The test is over, however it went: what its account holds goes back while the next one starts.
-      const going = start && !kept ? giveBack(start.env.target.accounts!) : Promise.resolve();
+      // A shared account holds nothing, and other tests are still on it.
+      const going = start && !kept && !shared ? giveBack(start.env.target.accounts!) : Promise.resolve();
       void going.finally(() => {
         holding.delete(held);
         back();
       });
     }
-    return run(test, over, false);
+    if (again) return run(test, over, retry, false);
+    return run(test, { ...over, alone: true }, false, waits);
   };
 
   return {
@@ -309,6 +386,12 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     close,
   };
 }
+
+/** What an action's code does in the browser. */
+const recorded = (line: Test["steps"][number]) => (line.type === "action" && line.by === "code" ? line.run : []);
+
+/** Nothing in the test's code approves a request in the wallet, so no app can know its account by a signature. */
+const neverSigns = (test: Test) => ![...test.steps, ...test.cleanup].some((line) => recorded(line).some((step) => step.kind === "wallet" && step.respond === "approve"));
 
 /** Two lists that pay an account the same. */
 const sameFund = (a: Fund[], b: Fund[]) => JSON.stringify(a) === JSON.stringify(b);
@@ -352,22 +435,29 @@ async function runTurn(input: RunSuiteInput, turn: WalletTurn, sink: DrillEventS
   if (turn.cannot) return { tests: list.map((test) => told(notRun(test, turn.cannot!))), costUsd: 0 };
   progress.onWallet?.(turn.wallet);
 
-  const open = await openSuite(input, sink, { wallet: turn.wallet, onLine: (i, r) => progress.onLine?.(undefined, i, r), fund: list[0]?.fund, toRun: true });
+  const order = [...list].sort((a, b) => takes(b, input.last?.[b.id]) - takes(a, input.last?.[a.id]));
+  const firstFund = order[0]?.fund;
+  const atOnce = atOnceOf(input, turn.wallet);
+  // On one account, or on a phone, no other test can work while one waits.
+  const mayRest = input.target.account === "new" && !isPhone(turn.wallet);
+  const slots = new Slots(atOnce, mayRest ? atOnce * OPEN_PER_PLACE : atOnce);
+
+  const open = await openSuite(input, sink, { wallet: turn.wallet, onLine: (i, r) => progress.onLine?.(undefined, i, r), fund: firstFund, toRun: true });
   const { env, setup } = open;
   try {
     const one = async (test: Test): Promise<TestResult> => {
       // The next start would stop where the first did, unless that was for funds this test doesn't ask for.
-      const ownFunds = input.target.account === "new" && open.stuckAt?.fix === "funds" && !sameFund(fundsFor(input.target.fund, test.fund), fundsFor(input.target.fund, list[0]?.fund));
+      const ownFunds = input.target.account === "new" && open.stuckAt?.fix === "funds" && !sameFund(fundsFor(input.target.fund, test.fund), fundsFor(input.target.fund, firstFund));
       if (open.stuck && !ownFunds) return told(unstarted(test, { why: open.stuck, stuck: open.stuckAt }));
-      const run = () => {
+      const run = (alone: boolean) => {
         // Stopped: no test starts, and no failed one runs again. What finished went to onTest already.
         input.signal?.throwIfAborted();
         progress.onStart?.(test.id);
-        return open.run(test, { onLine: (i, r) => progress.onLine?.(test.id, i, r) });
+        return open.run(test, { onLine: (i, r) => progress.onLine?.(test.id, i, r), rest: mayRest ? slots.rest : undefined, alone });
       };
-      let result = await run();
-      if (result.outcome === "failed") {
-        const again = await run();
+      let result = await run(false);
+      if (result.outcome === "failed" && !failsAsBefore(result, input.last?.[test.id])) {
+        const again = await run(true);
         const reason = again.outcome === "passed" ? "Failed the first time and passed when run again." : again.reason;
         result = {
           ...again,
@@ -380,22 +470,23 @@ async function runTurn(input: RunSuiteInput, turn: WalletTurn, sink: DrillEventS
       }
       return told(result);
     };
-    // Each lane takes the next test of the list when it is done with one. The results keep the list's order.
-    const tests: TestResult[] = [];
-    let next = 0;
+    // The next test starts when there is a place for it, the longest ones first. The results keep the list's order.
+    const results = new Map<string, TestResult>();
     let broke: { why: unknown } | undefined;
-    const lane = async () => {
-      while (!broke && next < list.length) {
-        const i = next++;
-        try {
-          tests[i] = await one(list[i]!);
-        } catch (e) {
-          broke ??= { why: e };
-        }
-      }
-    };
-    // Every lane is waited for, so nothing is closed under a test that is still running.
-    await Promise.all(Array.from({ length: Math.min(atOnceOf(input, turn.wallet), list.length) }, lane));
+    const going: Promise<void>[] = [];
+    for (const test of order) {
+      await slots.take();
+      if (broke) break;
+      going.push(
+        one(test)
+          .then((result) => void results.set(test.id, result))
+          .catch((e) => void (broke ??= { why: e }))
+          .finally(() => slots.leave()),
+      );
+    }
+    // Every test is waited for, so nothing is closed under one that is still running.
+    await Promise.all(going);
+    const tests = list.flatMap((test) => results.get(test.id) ?? []);
     if (broke) throw broke.why;
     // The app may have asked the wallet for a chain nobody knew of: whoever keeps the chains is told.
     await env.sink({ type: "chains", chains: withoutFallback(env.chains.configs()) });
@@ -404,6 +495,18 @@ async function runTurn(input: RunSuiteInput, turn: WalletTurn, sink: DrillEventS
     await open.close();
   }
 }
+
+/** About how long a test takes, for the order they start in: what it took the last time, or else the time its code says to wait. */
+function takes(test: Test, last?: { durationMs: number }): number {
+  if (last) return last.durationMs;
+  return test.steps.flatMap(recorded).reduce((ms, step) => ms + (step.kind === "wait" && step.until === "ms" ? (step.ms ?? 0) : 0), 0);
+}
+
+/** The line a failed test failed at, when it was a line. */
+const failedAt = (result: Pick<TestResult, "steps">) => result.steps.findIndex((s) => s.status === "fail");
+
+/** It fails at the line it failed at the last time: that was made sure of then. */
+const failsAsBefore = (result: TestResult, last?: Pick<TestResult, "outcome" | "steps">) => last?.outcome === "failed" && failedAt(result) >= 0 && failedAt(result) === failedAt(last);
 
 /** A test with no lines to show: it never began, or broke on our side. */
 const notRun = (test: Test, reason: string, durationMs = 0): TestResult => ({

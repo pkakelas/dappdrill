@@ -3,7 +3,7 @@
  * Anything that needs a job returns ids; the caller sends the job.
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
-import { canCopy, DEFAULT_WALLET, familyOf, isPhone, linesForWallet, newId, setupForWallet, Suite, Test, WalletId, WalletProfileId, withStart, type Fault, type LineResult, type PhoneWalletId, type TestWithId, type Verdict } from "@dappdrill/core";
+import { canCopy, DEFAULT_WALLET, familyOf, isPhone, linesForWallet, newId, setupForWallet, Suite, Test, WalletId, WalletProfileId, withStart, type Fault, type LineResult, type PhoneWalletId, type TestResult, type TestWithId, type Verdict } from "@dappdrill/core";
 import type { Db } from "./client.js";
 import { apps, makes, testRuns, tests, type RepairState, type RunStatus, type Trigger } from "./schema/app.js";
 
@@ -250,6 +250,20 @@ export async function latestRuns(db: Db, testIds: string[]): Promise<Map<string,
 /** The latest finished result of each test on the app's own URL: what its status reads from. A queued or stopped run doesn't replace it. */
 export async function settledRuns(db: Db, testIds: string[]): Promise<Map<string, TestRunRow>> {
   return newestRuns(db, testIds, and(onOwnUrl, inArray(testRuns.status, FINISHED)));
+}
+
+/** The latest finished result of each of these tests on the app's own URL, where the test is still as it was then. */
+export async function lastResults(db: Db, rows: Pick<TestRow, "id" | "updatedAt">[]): Promise<Record<string, TestResult>> {
+  const settled = await settledRuns(
+    db,
+    rows.map((r) => r.id),
+  );
+  return Object.fromEntries(
+    rows.flatMap(({ id, updatedAt }) => {
+      const run = settled.get(id);
+      return run?.result && run.createdAt > updatedAt ? [[id, run.result]] : [];
+    }),
+  );
 }
 
 async function newestRuns(db: Db, testIds: string[], extra?: SQL): Promise<Map<string, TestRunRow>> {

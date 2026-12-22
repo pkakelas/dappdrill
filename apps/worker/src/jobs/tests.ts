@@ -1,7 +1,7 @@
 import path from "node:path";
 import { and, eq, inArray } from "drizzle-orm";
 import { LineResult, walletOf, whyStopped, type DrillEventSink, type Test, type TestResult } from "@dappdrill/core";
-import { accountOf, appTests, testRuns, type Db, type TestRunRow } from "@dappdrill/db";
+import { accountOf, appTests, lastResults, testRuns, type Db, type TestRunRow } from "@dappdrill/db";
 import type { Engine } from "@dappdrill/engine/fake";
 import type { PgBoss } from "pg-boss";
 import { artifactsDir } from "../artifacts.js";
@@ -81,10 +81,13 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
   let broke: string | undefined;
   try {
     // Page order.
-    const suite = appSuite(app, (await appTests(db, app.id)).filter((t) => runOf.has(t.id)));
+    const rows = (await appTests(db, app.id)).filter((t) => runOf.has(t.id));
+    const suite = appSuite(app, rows);
+    // How a test did on the app's own URL says nothing about another deploy.
+    const last = url ? undefined : await lastResults(db, rows);
     byId = new Map(suite.tests.map((t) => [t.id, t]));
     log.info(`started: ${suite.tests.length} tests on ${url ?? app.url}`);
-    await engine.runSuite({ target: await buildTarget(db, app, "tests", url), suite, artifactsDir: dir, signal }, sink, {
+    await engine.runSuite({ target: await buildTarget(db, app, "tests", url), suite, artifactsDir: dir, signal, last }, sink, {
       onStart: (testId) => {
         // A test that failed starts a second time: its lines begin again.
         const before = running.get(testId);

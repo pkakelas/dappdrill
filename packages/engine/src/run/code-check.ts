@@ -9,10 +9,14 @@ import { tokenUnits } from "../replay/expectation.js";
 import { readColumn, rowsHolding } from "../replay/rows.js";
 import { figureIn, labelled, noLabel, rawError, unitOf, type Shown } from "./figures.js";
 import { pageText, placeOf, reads, saidAndGone, saidSince, showsText, textsIn, type Where } from "./page.js";
-import { sentHash, signRequests, type Running, type Went } from "./running.js";
+import { REST_FROM_MS, sentHash, signRequests, type Running, type Went } from "./running.js";
 
 /** How often a check that waits reads the page again. */
 const POLL_MS = 250;
+/** How long a check that may wait long looks before it lets another test work. */
+const SOON_MS = 5_000;
+/** How long the figures read before the first action get to show. */
+const BEFORE_MS = 5_000;
 /** Seconds a kind keeps looking when its line doesn't say: see `wait` in core. Apps poll the chain every few seconds, so a figure gets longest. */
 const WAIT_S: Partial<Record<CodeAssert["kind"], number>> = { shows: 5, said: 5, figures: 5, button: 3, changes: 20, mined: 15 };
 /** How far a change may be from the one named, beyond the digits the page shows: fees and rounding. */
@@ -40,11 +44,18 @@ const waitOf = (expect: CodeAssert): number => expect.wait ?? Math.max(...parts(
 async function decide(run: Running, expect: CodeAssert): Promise<Found> {
   if (expect.kind === "changes" && expect.on) await open(run, expect.on);
   const deadline = Date.now() + waitOf(expect) * 1000;
-  for (;;) {
-    const found = await once(run, expect, deadline);
-    if (found.status === "pass" || Date.now() >= deadline) return found;
-    await run.session.page.waitForTimeout(POLL_MS);
-  }
+  const until = async (end: number): Promise<Found> => {
+    for (;;) {
+      const found = await once(run, expect, deadline);
+      if (found.status === "pass" || Date.now() >= end) return found;
+      await run.session.page.waitForTimeout(POLL_MS);
+    }
+  };
+  // Most checks hold within seconds. One that is still waiting after that lets another test work meanwhile.
+  const soon = Date.now() + SOON_MS;
+  if (!run.rest || deadline - soon < REST_FROM_MS) return until(deadline);
+  const found = await until(soon);
+  return found.status === "pass" ? found : run.rest(() => until(deadline));
 }
 
 /** The assertion as things stand at this moment. */
@@ -201,6 +212,24 @@ async function open(run: Running, path: string): Promise<void> {
 const watched = (run: Running): Changes[] => run.steps.flatMap((s) => (s.type === "check" && s.by === "code" ? parts(s.expect).filter((p): p is Changes => p.kind === "changes") : []));
 
 /**
+ * Reads these figures off the page. A page that has just opened may still be filling them in, so each is read until it
+ * is there and reads the same twice, for a few seconds at most.
+ */
+async function readAll(run: Running, figures: Changes[]): Promise<void> {
+  const until = Date.now() + BEFORE_MS;
+  for (const c of figures) {
+    let reading = await read(run, c.figure);
+    for (let same = false; !same && Date.now() < until;) {
+      await run.session.page.waitForTimeout(POLL_MS * 2);
+      const again = await read(run, c.figure);
+      same = !("missing" in again) && JSON.stringify(again) === JSON.stringify(reading);
+      reading = again;
+    }
+    run.before.set(readingKey(c), reading);
+  }
+}
+
+/**
  * Reads every figure the checks will ask about, before the first action. Those on another page are
  * read there, and the browser comes back to where it started.
  */
@@ -208,11 +237,17 @@ export async function readBefore(run: Running): Promise<void> {
   const all = watched(run);
   if (!all.length) return;
   const start = run.session.page.url();
-  for (const c of all.filter((c) => !c.on)) run.before.set(readingKey(c), await read(run, c.figure));
+  await readAll(
+    run,
+    all.filter((c) => !c.on),
+  );
   const elsewhere = all.filter((c) => c.on);
   for (const path of new Set(elsewhere.map((c) => c.on!))) {
     await open(run, path);
-    for (const c of elsewhere.filter((c) => c.on === path)) run.before.set(readingKey(c), await read(run, c.figure));
+    await readAll(
+      run,
+      elsewhere.filter((c) => c.on === path),
+    );
   }
   if (elsewhere.length) await open(run, start);
 }

@@ -50,8 +50,9 @@ const where = {
  * until it passes or the time is up, and the last reading is what the line says. Left out, each kind has its
  * own: 5 for shows, said and figures, 3 for button, 20 for changes, 15 for mined, and none for the rest
  * (hides, url, signed, not-signed, no-error are read once). A group waits as long as the longest of its parts.
+ * Half an hour at most: a bridge from a chain with slow blocks takes a quarter of one.
  */
-const wait = z.number().min(0).max(120).optional();
+const wait = z.number().min(0).max(1800).optional();
 
 /** A number of the test's own: 100, or a value of the run written "{{amount}}". */
 const Stated = z.union([z.number(), z.string().regex(/^-?(\{\{\w+\}\}|\d+(\.\d+)?)$/, 'a number, or a value of the run like "{{amount}}"')]);
