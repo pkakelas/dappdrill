@@ -1,3 +1,4 @@
+import { openFetch } from "@dappdrill/net";
 import { getDomain } from "tldts";
 
 export type SiteInfo = {
@@ -69,7 +70,7 @@ function sitesAbove(url: string): string[] {
 /** What a site says about itself, and whether it answered or turned us away; undefined if nothing answers. */
 async function read(url: string): Promise<{ site: SiteInfo; answered: boolean } | undefined> {
   try {
-    const res = await fetch(url, {
+    const res = await openFetch(url, {
       headers: { accept: "text/html", "user-agent": "Mozilla/5.0 (compatible; DappDrill)" },
       signal: AbortSignal.timeout(5000),
     });

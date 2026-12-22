@@ -12,7 +12,27 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { privateKeyToAccount } from "viem/accounts";
-import { DEFAULT_WALLET, fundsFor, noteText, nowIso, suiteFor, type DrillEventSink, type DrillTarget, type Fund, type LineResult, type SetupStuck, type Suite, type SuiteResult, type Test, type TestResult, type WalletId, type WalletRequest } from "@dappdrill/core";
+import {
+  DEFAULT_WALLET,
+  fundsFor,
+  isPhone,
+  noteText,
+  nowIso,
+  suiteFor,
+  whyStopped,
+  type DrillEventSink,
+  type DrillTarget,
+  type Fund,
+  type LineResult,
+  type SetupStuck,
+  type Suite,
+  type SuiteResult,
+  type Test,
+  type TestResult,
+  type WalletId,
+  type WalletRequest,
+} from "@dappdrill/core";
+import { phoneCount } from "../phone/pool.js";
 import type { Hex } from "../types.js";
 import { byWallet, type WalletTurn } from "./by-wallet.js";
 import { fundAccount, newAccounts, openEnv, withAccounts, withoutFallback, type Accounts, type AccountSeed, type Env } from "./env.js";
@@ -249,7 +269,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     } catch (e) {
       if (signal?.aborted) throw e;
       debug(`${test.name} broke on our side: ${plain(e)}`);
-      if (!retry) return notRun(test, `It broke on our side: ${plain(e)}`, Date.now() - t0);
+      if (!retry) return notRun(test, whyStopped(plain(e)), Date.now() - t0);
     } finally {
       // The test is over, however it went: what its account holds goes back while the next one starts.
       const going = start && !kept ? giveBack(start.env.target.accounts!) : Promise.resolve();
@@ -283,11 +303,15 @@ const sameFund = (a: Fund[], b: Fund[]) => JSON.stringify(a) === JSON.stringify(
 /** The same env, with every live frame saying which test it shows: several tests may be on the sink at the same time. */
 const framesOf = (env: Env, testId: string): Env => ({ ...env, sink: (e) => env.sink(e.type === "frame" ? { ...e, testId } : e) });
 
-/** How many tests go at the same time. A kept account is one user: two tests on it would undo each other. */
-function atOnceOf(input: RunSuiteInput): number {
+/**
+ * How many tests go at the same time. A kept account is one user: two tests on it would undo each other. A test with
+ * a wallet on a phone holds the phone from start to end, so no more go at once than there are phones.
+ */
+function atOnceOf(input: RunSuiteInput, wallet: WalletId): number {
   if (input.target.account === "kept") return 1;
   const asked = input.atOnce ?? Number(process.env.DAPPDRILL_AT_ONCE);
-  return Number.isFinite(asked) && asked >= 1 ? Math.floor(asked) : AT_ONCE;
+  const n = Number.isFinite(asked) && asked >= 1 ? Math.floor(asked) : AT_ONCE;
+  return isPhone(wallet) ? Math.max(1, Math.min(n, phoneCount())) : n;
 }
 
 export async function runSuite(input: RunSuiteInput, sink: DrillEventSink = () => {}, progress: SuiteProgress = {}): Promise<SuiteResult> {
@@ -358,7 +382,7 @@ async function runTurn(input: RunSuiteInput, turn: WalletTurn, sink: DrillEventS
       }
     };
     // Every lane is waited for, so nothing is closed under a test that is still running.
-    await Promise.all(Array.from({ length: Math.min(atOnceOf(input), list.length) }, lane));
+    await Promise.all(Array.from({ length: Math.min(atOnceOf(input, turn.wallet), list.length) }, lane));
     if (broke) throw broke.why;
     // The app may have asked the wallet for a chain nobody knew of: whoever keeps the chains is told.
     await env.sink({ type: "chains", chains: withoutFallback(env.chains.configs()) });

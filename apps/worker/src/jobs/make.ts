@@ -5,8 +5,11 @@ import {
   newId,
   noteDone,
   sentence,
+  canCopy,
+  DEFAULT_WALLET,
   setupWithRecordings,
-  usesWallet,
+  startOf,
+  withStart,
   withFoundChains,
   withNotes,
   type ChainConfig,
@@ -17,6 +20,7 @@ import {
   type MakeGoal,
   type Suite,
   type TestResult,
+  type WalletId,
 } from "@dappdrill/core";
 import { addCopies, addTest, apps, appTests, makes, queueRuns, testRuns, updateApp, type Db } from "@dappdrill/db";
 import type { Attempt, Looked } from "@dappdrill/engine";
@@ -60,14 +64,14 @@ export async function runMake(db: Db, engine: Engine, boss: PgBoss, makeId: stri
 }
 
 /**
- * The real wallets a kept test is copied for: those the app is tested with, read as they are now, when the test has
- * to do with the wallet (`addCopies` reads them again under the app's lock). A test asked for by the owner with
- * wallets ticked for it runs with those instead.
+ * The real wallets a kept test is copied for: those the app is tested with, read as they are now, that the test
+ * can be copied for (`canCopy`; `addCopies` reads them again under the app's lock). A test asked for by the owner
+ * with wallets ticked for it runs with those instead. A test made with a wallet on a phone is that wallet's own.
  */
-async function testWith(db: Db, appId: string, test: { name: string; steps: unknown[] }) {
-  if (!usesWallet(test)) return [];
+async function testWith(db: Db, appId: string, test: Parameters<typeof canCopy>[0]) {
+  if (test.wallet) return [];
   const [now] = await db.select({ settings: apps.settings }).from(apps).where(eq(apps.id, appId));
-  return now?.settings.testWith ?? [];
+  return (now?.settings.testWith ?? []).filter((w) => canCopy(test, w));
 }
 
 /** Returns the copies made of the tests kept, one for each other wallet they run with. */
@@ -76,6 +80,8 @@ async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$infe
   const { fund, group, details, wallets } = row.state;
   const state = MakeState.parse(row.goal ? { stage: "making", goals: [{ goal: row.goal, status: "making" }], fund, group, details, wallets } : {});
   const copies: string[] = [];
+  /** The wallet the look and the tests are made with: the default one when the row names none. */
+  const wallet = row.wallet ?? undefined;
   /** What the look and each make came back with. */
   let costUsd = 0;
   /** What the engine says was spent so far, the makes that were stopped or broke included. */
@@ -140,7 +146,7 @@ async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$infe
       goal.stands = made.stands;
       const proof = made.runs.at(-1);
       if (proof) await keepProof(db, app.id, goal.testId, batchId, proof, dir, `make-${n}`).catch((e) => log.warn(`could not keep the run that proved “${made.test!.name}”: ${errorMessage(e)}`));
-      const ticked = row.goal ? state.wallets : undefined;
+      const ticked = row.goal && !wallet ? state.wallets : undefined;
       for (const wallet of ticked ?? (await testWith(db, app.id, made.test))) {
         const copy = await addCopies(db, app.id, [goal.testId], wallet, { ifTestedWith: !ticked }).catch((e) => void log.warn(`could not copy “${made.test!.name}” for ${wallet}: ${errorMessage(e)}`));
         copies.push(...(copy ?? []).map((t) => t.id));
@@ -158,14 +164,14 @@ async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$infe
     // In here, so a test that can't be read ends the make failed, with why, rather than leaving it running.
     const suite = appSuite(app, await appTests(db, app.id));
     if (row.goal) {
-      const one = await engine.makeTest({ target: await buildTarget(db, app, "tests"), suite, goal: row.goal, details: state.details, fund: state.fund, artifactsDir: path.join(dir, "make-1"), signal }, sink, (text) => say(text, 1));
-      await keepSetup(db, app.id, one.setup);
+      const one = await engine.makeTest({ target: await buildTarget(db, app, "tests"), suite, goal: row.goal, details: state.details, fund: state.fund, wallet, artifactsDir: path.join(dir, "make-1"), signal }, sink, (text) => say(text, 1));
+      await keepSetup(db, app.id, one.setup, wallet);
       const kept = one.proven && !!one.test;
       // What a goal that wasn't kept learned, and what was in its way, is kept as less sure.
       await keepNotes(db, app.id, one.blocker ? [...one.notes, one.blocker] : one.notes, kept ? "maker" : "unkept");
       await made({ goal: row.goal, made: one, kept, why: one.why, ask: one.ask }, 1);
     } else {
-      const all = await engine.makeTests({ target: await buildTarget(db, app, "look"), suite, count: row.count, artifactsDir: dir, signal }, sink, {
+      const all = await engine.makeTests({ target: await buildTarget(db, app, "look"), suite, count: row.count, wallet, artifactsDir: dir, signal }, sink, {
         say,
         onLooked: async (looked) => {
           costUsd += looked.costUsd;
@@ -177,7 +183,7 @@ async function make(db: Db, engine: Engine, app: AppRow, row: typeof makes.$infe
             goals: looked.goals.slice(0, row.count).map((g) => ({ ...g, status: "waiting", costUsd: 0, durationMs: 0 })),
           } satisfies Partial<MakeState>);
           save();
-          await keepLooked(db, app.id, looked).catch((e) => log.warn(`could not keep what the look found: ${errorMessage(e)}`));
+          await keepLooked(db, app.id, looked, wallet).catch((e) => log.warn(`could not keep what the look found: ${errorMessage(e)}`));
         },
         onGoal: (goal, n, suspicion) => {
           // The look's goals are listed already; what looked wrong on the way is added as it comes up.
@@ -227,17 +233,23 @@ async function keepNotes(db: Db, appId: string, notes: string[], from: LearnedFr
 }
 
 /**
- * Saves the browser actions a model took for the setup while tests were made, so a run replays them.
- * Nothing is saved when the setup has been changed to another number of lines meanwhile.
+ * Saves the browser actions a model took for the setup while tests were made, so a run replays them: the setup of
+ * the wallet they were made with. Nothing is saved when the setup has been changed to another number of lines meanwhile.
  */
-async function keepSetup(db: Db, appId: string, lines: LineResult[] | undefined): Promise<void> {
+async function keepSetup(db: Db, appId: string, lines: LineResult[] | undefined, wallet?: WalletId): Promise<void> {
   if (!lines?.some((s) => s.recorded?.length)) return;
-  await updateApp(db, appId, ({ suite }) => (suite.setup && suite.setup.steps.length === lines.length ? { suite: { ...suite, setup: setupWithRecordings(suite.setup, lines) } } : undefined));
+  const w = wallet ?? DEFAULT_WALLET;
+  await updateApp(db, appId, ({ suite }) => {
+    // Another wallet's setup is its own, never the default's: one it doesn't have yet isn't written from it.
+    if (w !== DEFAULT_WALLET && !suite.wallets?.[w]?.setup) return undefined;
+    const { setup } = startOf(suite, w);
+    return setup && setup.steps.length === lines.length ? { suite: withStart(suite, w, { setup: setupWithRecordings(setup, lines) }) } : undefined;
+  });
 }
 
 /** The setup as it was done, and the chains the app turned out to use: every run starts from these. */
-async function keepLooked(db: Db, appId: string, looked: Looked): Promise<void> {
-  await keepSetup(db, appId, looked.setup);
+async function keepLooked(db: Db, appId: string, looked: Looked, wallet?: WalletId): Promise<void> {
+  await keepSetup(db, appId, looked.setup, wallet);
   if (!looked.goals.length) return;
   await updateApp(db, appId, () => ({ chains: looked.chains }));
 }
@@ -263,6 +275,7 @@ async function keepProof(db: Db, appId: string, testId: string, batchId: string,
     steps: lines(run.steps),
     cleanup: lines(run.cleanup),
     video: under(run.video),
+    phone: under(run.phone),
     signingReviews: run.signingReviews.map((r) => ({ ...r, testId, ui: { ...r.ui, screenshot: under(r.ui.screenshot) } })),
   };
   await shareArtifacts(result, makeDir, artifactsDir("runs", batchId));

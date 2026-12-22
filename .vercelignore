@@ -1,0 +1,8 @@
+# Never upload these with a deploy from a working copy: keys, test results, local settings.
+.drill
+.env
+.env.*
+!.env.example
+data
+.claude
+**/.next

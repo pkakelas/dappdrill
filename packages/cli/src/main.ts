@@ -1,10 +1,14 @@
 import { WALLET_NAME, WalletId } from "@dappdrill/core";
+import { allowInternal } from "@dappdrill/net";
 import { Command, CommanderError } from "commander";
 import { TESTS_FILE, UsageError } from "./files.js";
 import { makeCommand } from "./commands/make.js";
 import { repairCommand } from "./commands/repair.js";
 import { runCommand } from "./commands/run.js";
 import { targetOptions } from "./commands/target.js";
+
+// The app under test is often served on the machine this runs on.
+allowInternal();
 
 const EXIT_CODES = `
 Exit codes:
@@ -37,7 +41,8 @@ targetOptions(
     .option("--file <path>", "the tests file to write, or to add to", TESTS_FILE)
     .option("--count <n>", "how many goals to make a test for (every goal the look lists, up to 20, unless said)")
     .option("--goal <text>", "make one test, for this goal, instead of looking")
-    .option("--start <path>", "with --goal: the page the test starts on"),
+    .option("--start <path>", "with --goal: the page the test starts on")
+    .option("--wallet <id>", "make the tests with a wallet on a phone (xaman), as tests of its own; DAPPDRILL_PHONES names the phones"),
 )
   .addHelpText("after", "\nExits 0 when a test was added to the file, 2 when none was.")
   .action(action((url: string, flags) => makeCommand(url, flags)));

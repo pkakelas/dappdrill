@@ -5,13 +5,20 @@
  * is answered, or act between steps. The signing review gets no model here.
  */
 import { applyParams, describeStep, newId, type ReplayScript, type SigningReview, type Step, type StepResult, type WalletRequest, urlOnApp } from "@dappdrill/core";
-import type { Inbox, SigningReviewer } from "../types.js";
+import type { Locator as PwLocator } from "playwright";
+import type { DrillSession, Inbox, SigningReviewer } from "../types.js";
 import type { EngineSession } from "../browser/session.js";
 import type { PendingSignRequest } from "../wallet/session-wallet.js";
 import { fillField } from "./fill.js";
 import { describeLocator, resolveLocator } from "./locators.js";
 import { checkExpectation, decodeBuiltin, describeAsked } from "./expectation.js";
 import { waitQuiet } from "./quiet.js";
+import { readQr } from "../wallet/phone/qr.js";
+
+/** Why a scan step can't be done: the wallet isn't on a phone. Nothing in the recording to repair. */
+export const NEEDS_PHONE = "Scanning a code needs a wallet on a phone";
+/** What a QR code may open on the phone: a link, or a wallet's own scheme. Anything else on the page is not the wallet's. */
+const SCANNABLE = /^(https?|xumm|xaman|wc|metamask):/i;
 
 /** How long to look for an optional step's element before deciding it didn't show. */
 const OPTIONAL_TIMEOUT_MS = 4_000;
@@ -238,21 +245,33 @@ async function runStep(ctx: StepContext, env: RunEnv): Promise<string | undefine
     case "wait": {
       if (step.until === "ms") await page.waitForTimeout(step.ms ?? 1000);
       else if (step.until === "idle") await page.waitForLoadState("networkidle", { timeout }).catch(() => {});
-      else await page.getByText(applyParams(step.text ?? "", params)).first().waitFor({ state: "visible", timeout });
+      else
+        await page
+          .getByText(applyParams(step.text ?? "", params))
+          .first()
+          .waitFor({ state: "visible", timeout });
       return;
     }
     case "expect": {
       const a = step.assert;
       if (a.type === "visible") {
         const text = applyParams(a.text, params);
-        await page.getByText(text).first().waitFor({ state: "visible", timeout }).catch(() => {
-          throw new Error(`Expected to see "${text}" but it never appeared`);
-        });
+        await page
+          .getByText(text)
+          .first()
+          .waitFor({ state: "visible", timeout })
+          .catch(() => {
+            throw new Error(`Expected to see "${text}" but it never appeared`);
+          });
       } else if (a.type === "not-visible") {
         const text = applyParams(a.text, params);
-        await page.getByText(text).first().waitFor({ state: "hidden", timeout }).catch(() => {
-          throw new Error(`Expected "${text}" to disappear but it is still visible`);
-        });
+        await page
+          .getByText(text)
+          .first()
+          .waitFor({ state: "hidden", timeout })
+          .catch(() => {
+            throw new Error(`Expected "${text}" to disappear but it is still visible`);
+          });
       } else {
         const want = applyParams(a.contains, params);
         const deadline = Date.now() + timeout;
@@ -272,6 +291,35 @@ async function runStep(ctx: StepContext, env: RunEnv): Promise<string | undefine
     }
     case "wallet":
       return walletStep(ctx, env);
+    case "scan":
+      return scanStep(ctx, timeout);
+  }
+}
+
+/** Reads the QR code in the target, or anywhere on the page, and has the phone open it. */
+async function scanStep({ step, session }: StepContext, timeout: number): Promise<undefined> {
+  if (step.kind !== "scan") throw new Error("not a scan step");
+  if (!session.wallet.scan) throw new Error(`${NEEDS_PHONE}: the test runs with ${session.wallet.id}.`);
+  await scanCode(session, step.target && (() => resolveLocator(session.page, step.target!, timeout)), timeout, step.target && describeLocator(step.target));
+}
+
+/**
+ * Reads the QR code in an element (`el`), or anywhere on the page, until one is there, and has the phone open it.
+ * Replay's scan step and the maker's scan tool both come here.
+ */
+export async function scanCode(session: Pick<DrillSession, "page" | "wallet">, el: (() => Promise<PwLocator>) | undefined, timeout: number, where?: string): Promise<string> {
+  if (!session.wallet.scan) throw new Error(`${NEEDS_PHONE}.`);
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const shot = el ? await (await el()).screenshot({ timeout }) : await session.page.screenshot();
+    const said = readQr(shot);
+    if (said) {
+      if (!SCANNABLE.test(said)) throw new Error(`The code on the page says something no wallet opens: ${said.slice(0, 80)}`);
+      await session.wallet.scan(said);
+      return said;
+    }
+    if (Date.now() > deadline) throw new Error(where ? `No code could be read in ${where}` : "No code could be read on the page");
+    await session.page.waitForTimeout(500);
   }
 }
 

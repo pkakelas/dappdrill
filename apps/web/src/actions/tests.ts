@@ -54,7 +54,7 @@ export async function runAllAction(appId: string): Promise<void> {
  */
 export async function runAgainstUrlAction(appId: string, url: string, testIds?: string[]): Promise<{ error?: string }> {
   const { app } = await requireApp(appId);
-  const deploy = deployOf(app, url);
+  const deploy = await deployOf(app, url);
   if ("error" in deploy) return deploy;
   const elsewhere = deploy.url;
   const all = await allTestIds(appId);

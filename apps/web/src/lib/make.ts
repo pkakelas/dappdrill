@@ -1,7 +1,7 @@
 import "server-only";
-import { MakeState, newId, type Fund, type GoalDetail, type WalletProfileId } from "@dappdrill/core";
+import { MakeState, newId, type Fund, type GoalDetail, type PhoneWalletId, type TestWithId } from "@dappdrill/core";
 import { accountOf, db, isMake, makes, type apps } from "@dappdrill/db";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { NO_PAYER, readFund, type FundRow } from "./funds";
 import { enqueue } from "./jobs";
@@ -45,11 +45,11 @@ export const MAKE_BUSY = "Tests are being made for this app already. Add this on
  * `group` the heading it is listed under, and `wallets` the other wallets it runs with once it is kept (with
  * none given, those the app is tested with, if the test has to do with the wallet).
  */
-export async function startMake(appId: string, userId: string, goal?: string, fund?: Fund[], group?: string, details?: GoalDetail[], wallets?: WalletProfileId[]): Promise<string | undefined> {
+export async function startMake(appId: string, userId: string, goal?: string, fund?: Fund[], group?: string, details?: GoalDetail[], wallets?: TestWithId[]): Promise<string | undefined> {
   const [busy] = await db()
     .select({ id: makes.id })
     .from(makes)
-    .where(and(eq(makes.appId, appId), inArray(makes.status, ["queued", "running"]), isMake));
+    .where(and(eq(makes.appId, appId), inArray(makes.status, ["queued", "running"]), isMake, isNull(makes.wallet)));
   if (busy && !goal) return undefined;
   const id = newId("make");
   await db()
@@ -64,4 +64,20 @@ export async function startMake(appId: string, userId: string, goal?: string, fu
     });
   await enqueue("make.run", { makeId: id });
   return id;
+}
+
+/**
+ * Starts a look over the app with a wallet on a phone, and a test for each goal it finds: the wallet's own tests,
+ * on a chain the DappDrill wallet isn't on. One look per wallet at a time (false when one is going).
+ */
+export async function startLook(appId: string, userId: string, wallet: PhoneWalletId): Promise<boolean> {
+  const [busy] = await db()
+    .select({ id: makes.id })
+    .from(makes)
+    .where(and(eq(makes.appId, appId), inArray(makes.status, ["queued", "running"]), isMake, eq(makes.wallet, wallet)));
+  if (busy) return false;
+  const id = newId("make");
+  await db().insert(makes).values({ id, appId, goal: null, count: TESTS_PER_MAKE, wallet, requestedBy: userId });
+  await enqueue("make.run", { makeId: id });
+  return true;
 }

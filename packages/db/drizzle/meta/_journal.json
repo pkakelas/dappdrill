@@ -194,8 +194,15 @@
     {
       "idx": 27,
       "version": "7",
-      "when": 1796126220182,
-      "tag": "0027_mcp_sign_in",
+      "when": 1796153786447,
+      "tag": "0027_make_wallet",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1797940367954,
+      "tag": "0028_mcp_sign_in",
       "breakpoints": true
     }
   ]

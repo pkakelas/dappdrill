@@ -21,10 +21,10 @@ export interface Build {
 
 const run = promisify(execFile);
 const exists = (file: string) => access(file).then(() => true, () => false);
-const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+export const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 
 /** Where a wallet's build is kept between runs: the file as fetched, and the extension unpacked from it. */
-export function buildCache(id: string, build: Build): string {
+export function buildCache(id: string, build: Pick<Build, "version">): string {
   return path.join(process.env.DAPPDRILL_CACHE || path.join(os.homedir(), ".cache", "dappdrill"), `${id}-${build.version}`);
 }
 
@@ -83,14 +83,19 @@ async function unzip(file: string, into: string): Promise<void> {
 
 /** The build's bytes: from DAPPDRILL_WALLET_BUILDS when it has the file, else from the official source. Checked either way. */
 async function fetchBuild(id: string, build: Build): Promise<Buffer> {
-  const name = path.basename(new URL(build.url).pathname);
-  const mirror = process.env.DAPPDRILL_WALLET_BUILDS?.trim();
-  const fromMirror = mirror ? await (/^https?:\/\//.test(mirror) ? download(`${mirror.replace(/\/$/, "")}/${name}`) : readFile(path.join(mirror, name)).catch(() => undefined)) : undefined;
+  const fromMirror = await fromBuilds(path.basename(new URL(build.url).pathname));
   const bytes = fromMirror ?? (await download(build.url));
   if (!bytes) throw new Error(`The ${id} build ${build.version} could not be fetched from ${build.url}.`);
   const sum = sha256(bytes);
-  if (sum !== build.sha256) throw new Error(`The ${id} build fetched from ${fromMirror ? `DAPPDRILL_WALLET_BUILDS (${mirror})` : build.url} is not the one pinned (${build.version}): its sha256 is ${sum}.`);
+  if (sum !== build.sha256) throw new Error(`The ${id} build fetched from ${fromMirror ? `DAPPDRILL_WALLET_BUILDS (${process.env.DAPPDRILL_WALLET_BUILDS})` : build.url} is not the one pinned (${build.version}): its sha256 is ${sum}.`);
   return bytes;
+}
+
+/** A file from DAPPDRILL_WALLET_BUILDS (a folder or URL prefix), when it is set and has it. Not checked yet. */
+export async function fromBuilds(name: string): Promise<Buffer | undefined> {
+  const mirror = process.env.DAPPDRILL_WALLET_BUILDS?.trim();
+  if (!mirror) return undefined;
+  return /^https?:\/\//.test(mirror) ? download(`${mirror.replace(/\/$/, "")}/${name}`) : readFile(path.join(mirror, name)).catch(() => undefined);
 }
 
 async function download(url: string): Promise<Buffer | undefined> {

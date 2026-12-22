@@ -6,18 +6,7 @@
 import type { BrowserContext, Page } from "playwright";
 import type { PublicClient } from "viem";
 import type { ZodType } from "zod";
-import type {
-  ChainConfig,
-  ConsoleEntry,
-  DrillEventSink,
-  DrillTarget,
-  MissingChain,
-  RpcLogEntry,
-  SigningReview,
-  WalletExpectation,
-  WalletProfileId,
-  WalletRequest,
-} from "@dappdrill/core";
+import type { ChainConfig, ConsoleEntry, DrillEventSink, DrillTarget, MissingChain, RpcLogEntry, SigningReview, WalletExpectation, WalletId, WalletRequest } from "@dappdrill/core";
 
 export type Hex = `0x${string}`;
 
@@ -75,10 +64,12 @@ export interface PendingSign {
 }
 
 export interface WalletController {
-  readonly profile: WalletProfileId;
-  readonly accounts: { A: Hex; B: Hex };
+  /** What the wallet is listed as in the app. */
+  readonly profile: WalletId;
+  /** An EVM wallet's are 0x addresses (Hex); an XRP Ledger wallet's are r-addresses. */
+  readonly accounts: { A: string; B: string };
   /** Currently selected account. */
-  address(): Hex;
+  address(): string;
   chainId(): number;
   policy(): WalletPolicy;
   /** Every request seen in this session, in order. */
@@ -96,6 +87,8 @@ export interface WalletController {
   refuseNext(what: "connect" | "switch"): void;
   /** Whether a refusal asked for with refuseNext is still waiting for its request. `false` takes it back. */
   refusing(what: "connect" | "switch", keep?: false): boolean;
+  /** A wallet on a phone: opens what a QR code on the page says, as its user scanning it would. Other wallets have none. */
+  scan?(uri: string): Promise<void>;
   /** Select account A or B and emit accountsChanged. */
   switchAccount(to: "A" | "B"): Promise<void>;
   /** Change network from the wallet side and emit chainChanged. */
@@ -125,7 +118,7 @@ export interface DrillSession {
   screenshot(name: string): Promise<string>;
   /** Accessible label of the last element clicked (by the agent or a replay). */
   lastClickedLabel(): string | undefined;
-  close(): Promise<{ video?: string; trace?: string }>;
+  close(): Promise<{ video?: string; trace?: string; phone?: string }>;
 }
 
 // ---------------------------------------------------------------- signing
@@ -173,15 +166,7 @@ export interface Llm {
   readonly backend: "api" | "agent-sdk";
   readonly model: string;
   /** Tool loop until the model stops calling tools or maxTurns is hit. */
-  runAgent(opts: {
-    system: string;
-    prompt: string;
-    images?: ImageInput[];
-    tools: AgentTool[];
-    maxTurns: number;
-    signal?: AbortSignal;
-    onText?: (text: string) => void;
-  }): Promise<{ text: string; stopReason?: "end_turn" | "max_turns" }>;
+  runAgent(opts: { system: string; prompt: string; images?: ImageInput[]; tools: AgentTool[]; maxTurns: number; signal?: AbortSignal; onText?: (text: string) => void }): Promise<{ text: string; stopReason?: "end_turn" | "max_turns" }>;
   /** One call that returns JSON validated against `schema`. A reply that doesn't fit is asked for once more. */
   structured<T>(opts: { system: string; prompt: string; images?: ImageInput[]; schema: ZodType<T>; name: string; signal?: AbortSignal }): Promise<T>;
   /** Estimated spend so far, USD. */

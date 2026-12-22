@@ -1,7 +1,25 @@
 "use server";
 
-import { newId, parseFixedResponse, parseStorageEntry, CONNECTED, DEFAULT_WALLET, WALLET_NAME, WalletId, WalletProfileId, chainInfo, startOf, withStart, type Action, type ChainConfig, type FixedResponse } from "@dappdrill/core";
+import {
+  newId,
+  parseFixedResponse,
+  parseStorageEntry,
+  CONNECTED,
+  DEFAULT_WALLET,
+  WALLET_NAME,
+  TestWithId,
+  WalletId,
+  WalletProfileId,
+  chainInfo,
+  startOf,
+  withStart,
+  type Action,
+  type PhoneWalletId,
+  type ChainConfig,
+  type FixedResponse,
+} from "@dappdrill/core";
 import { apps, db, encrypt, makes, setTestWith, testRuns, tests, updateApp, type AppSettings } from "@dappdrill/db";
+import { refusalFor } from "@dappdrill/net";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -12,7 +30,7 @@ import { hostOf } from "@/lib/domains";
 import { Emails } from "@/lib/emails";
 import { NO_PAYER, readFund } from "@/lib/funds";
 import { withOwnerHints } from "@/lib/hints";
-import { startMake } from "@/lib/make";
+import { startLook, startMake } from "@/lib/make";
 import { readChainId } from "@/lib/rpc";
 import { plural } from "@/lib/format";
 import { LISTED_FIRST, readTestWith } from "@/lib/wallets";
@@ -45,11 +63,13 @@ function nameFromHost(host: string): string {
   return word.charAt(0).toUpperCase() + word.slice(1);
 }
 
-/** /new: what the form's preview shows once a URL is in. */
-export async function previewSiteAction(input: string): Promise<SiteInfo | undefined> {
+/** /new: what the form's preview shows once a URL is in, or why we won't open it. */
+export async function previewSiteAction(input: string): Promise<{ site?: SiteInfo; refused?: string }> {
   await requireUser();
   const url = Url.safeParse(input);
-  return url.success ? readSite(url.data) : undefined;
+  if (!url.success) return {};
+  const site = await readSite(url.data);
+  return site ? { site } : { refused: await refusalFor(url.data) };
 }
 
 const KeyHex = z
@@ -89,6 +109,8 @@ export async function checkRpcAction(input: string): Promise<{ chainId?: number;
   await requireUser();
   const url = RpcUrl.safeParse(input);
   if (!url.success) return { error: url.error.issues[0]?.message };
+  const refused = await refusalFor(url.data);
+  if (refused) return { error: refused };
   const chainId = await readChainId(url.data);
   return chainId === undefined ? { error: NO_CHAIN } : { chainId };
 }
@@ -102,6 +124,8 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   if ("error" in a) return a;
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
+  const refused = await refusalFor(url.data);
+  if (refused) return { error: refused };
   const testWith = readTestWith(form);
   const hints = String(form.get("hints") ?? "")
     .trim()
@@ -139,7 +163,8 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
         url: url.data,
         host,
         // No chains are asked for: the ones the app uses are found as it is explored, and Settings can give an RPC for any.
-        settings: { wallets: [LISTED_FIRST], ...(testWith.length ? { testWith } : {}), chains: [], ...chosen, ...funds },
+        // The wallets ticked are set below, where a wallet on a phone gets a start of its own and a look.
+        settings: { wallets: [LISTED_FIRST], chains: [], ...chosen, ...funds },
         // Every test starts as a user whose wallet is connected; what the owner answered is the app's first notes.
         suite: { setup: CONNECTED, notes: withOwnerHints([], hints), signing: "allowed" },
         ...key,
@@ -150,17 +175,19 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
     await updateApp(db(), existing.id, (now) => ({ settings, ...(hints ? { suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints) } } : {}), ...key }));
   }
   // Wallets ticked here are added to those the app is tested with; none is taken away from this form.
-  if (existing && can(a.role, "apps.manage") && testWith.length) {
-    const [now] = await db().select({ settings: apps.settings }).from(apps).where(eq(apps.id, existing.id));
+  let looks: PhoneWalletId[] = [];
+  if (testWith.length && (!existing || can(a.role, "apps.manage"))) {
+    const [now] = await db().select({ settings: apps.settings }).from(apps).where(eq(apps.id, appId!));
     const had = now?.settings.testWith ?? [];
-    await setTestWith(
+    ({ looks } = await setTestWith(
       db(),
-      existing.id,
-      WalletProfileId.options.filter((w) => had.includes(w) || testWith.includes(w)),
-    );
+      appId!,
+      TestWithId.options.filter((w) => had.includes(w) || testWith.includes(w)),
+    ));
   }
   const hasTests = existing ? (await db().select({ id: tests.id }).from(tests).where(eq(tests.appId, existing.id)).limit(1)).length > 0 : false;
   if (!hasTests) await startMake(appId!, a.user.id);
+  for (const w of looks) await startLook(appId!, a.user.id, w);
   revalidatePath("/", "layout"); // the app switcher lists it
   redirect(`/apps/${appId}`);
 }
@@ -170,7 +197,7 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
 const Signing = z.enum(["allowed", "setup", "refused"]);
 
 export async function saveSettingsAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
-  const { app, role } = await requireApp(String(form.get("appId")));
+  const { app, role, user } = await requireApp(String(form.get("appId")));
   if (!can(role, "apps.manage")) return { error: denied("apps.manage") };
   const name = String(form.get("name") ?? "")
     .trim()
@@ -178,6 +205,8 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   if (!name) return { error: "Give the app a name." };
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
+  const refused = await refusalFor(url.data);
+  if (refused) return { error: refused };
 
   const hints = String(form.get("hints") ?? "")
     .trim()
@@ -200,6 +229,8 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     .filter((s) => s.trim())) {
     const rpc = RpcUrl.safeParse(input);
     if (!rpc.success) return { error: rpc.error.issues[0]?.message };
+    const refused = await refusalFor(rpc.data);
+    if (refused) return { error: refused };
     // A saved chain doesn't have to answer right now for the rest of the page to save.
     const saved = app.settings.chains.find((c) => c.rpcUrl === rpc.data);
     const id = saved?.id ?? (await readChainId(rpc.data));
@@ -267,11 +298,14 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     ...key,
     ...(headers ? { accessHeadersEnc: headers.enc, accessHeaderNames: headers.names } : {}),
   }));
-  const { made, deleted } = await setTestWith(db(), app.id, testWith);
+  const { made, deleted, looks } = await setTestWith(db(), app.id, testWith);
+  const started: PhoneWalletId[] = [];
+  for (const w of looks) if (await startLook(app.id, user.id, w)) started.push(w);
   revalidatePath("/", "layout"); // the name shows in the app switcher
   const copied = made.length ? ` ${plural(made.length, "test")} copied to run with ${listNames([...new Set(made.map((t) => t.wallet!))])}. ${made.length === 1 ? "It runs" : "They run"} in the next run.` : "";
-  const removed = deleted ? ` ${plural(deleted, "copy", "copies")} deleted.` : "";
-  return { ok: `Saved.${copied}${removed}` };
+  const removed = deleted ? ` ${plural(deleted, "test")} deleted.` : "";
+  const making = started.length ? ` ${listNames(started)}'s own tests are being made on a phone.` : "";
+  return { ok: `Saved.${copied}${removed}${making}` };
 }
 
 const DailyRun = z.object({

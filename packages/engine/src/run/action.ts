@@ -10,7 +10,7 @@ import { describeStep, type Action, type Blocked, type BrowserAction, type Walle
 import { formatSnapshot, takeSnapshot } from "../agent/snapshot.js";
 import { browserTools, inboxTool, Recorder, settle, walletLine } from "../agent/tools.js";
 import { debug } from "./session.js";
-import { replayScript } from "../replay/replay.js";
+import { NEEDS_PHONE, replayScript } from "../replay/replay.js";
 import type { AgentTool, Llm } from "../types.js";
 import { underpriced, unpaid } from "../wallet/errors.js";
 import { lines, NOT_AS_RECORDED, NOT_CODE, NOTHING_TO_DO, reviewRequest, type Running, type Went } from "./running.js";
@@ -41,6 +41,8 @@ async function act(run: Running, index: number): Promise<Went> {
   // What our wallet couldn't pay for says nothing about the recording, and doing it another way can't change it.
   const unfunded = unpaidSince(wallet, asked);
   if (unfunded) return { status: "unsure", by: "code", note: unfunded };
+  // A wallet that isn't on a phone can't scan, however the line is written.
+  if (replayed?.error?.includes(NEEDS_PHONE)) return { status: "unsure", by: "code", note: replayed.error };
   if (!run.byModel) {
     // A fee the chain refused says nothing about the recording either: a run has nothing in it to repair.
     const refused = wallet.requests().slice(asked).map(underpriced).find(Boolean);

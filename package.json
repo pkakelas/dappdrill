@@ -23,6 +23,7 @@
     "repair": "corepack pnpm --filter @dappdrill/engine exec tsx dev/repair.ts",
     "wallet-trace": "corepack pnpm --filter @dappdrill/engine exec tsx dev/wallet-trace.ts",
     "wallets": "corepack pnpm --filter @dappdrill/engine exec tsx dev/wallets.ts",
+    "phone": "corepack pnpm --filter @dappdrill/engine exec tsx dev/phone.ts",
     "collect": "corepack pnpm --filter @dappdrill/engine exec tsx dev/collect.ts",
     "probe": "corepack pnpm --filter @dappdrill/engine exec tsx dev/probe.ts"
   },

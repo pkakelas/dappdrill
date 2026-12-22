@@ -2,7 +2,7 @@ import type { ChainInfo, WalletId } from "@dappdrill/core";
 import { Network } from "lucide-react";
 import { cx } from "@/components/ui";
 
-// Logos in public/icons come from web3icons (MIT), all but builtin.svg, which is our own wallet's.
+// Logos in public/icons come from web3icons (MIT), all but builtin.svg, which is our own wallet's, and xaman.svg, a plain mark in Xaman's blue.
 const LOGO = "size-[18px] shrink-0";
 
 const CHAIN_LOGOS: Record<number, string> = {
@@ -20,7 +20,8 @@ const CHAIN_LOGOS: Record<number, string> = {
 
 /** A logo is decoration: its name is written beside it. */
 export function WalletIcon({ wallet, className }: { wallet: WalletId; className?: string }) {
-  return <img src={`/icons/${wallet}.svg`} alt="" className={cx(LOGO, className)} />;
+  const logo = wallet === "metamask-mobile" ? "metamask" : wallet;
+  return <img src={`/icons/${logo}.svg`} alt="" className={cx(LOGO, className)} />;
 }
 
 /** Testnets share their mainnet's logo. Chains we have no logo for get a plain one. */

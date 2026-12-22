@@ -5,7 +5,7 @@
  * only kept when a second look agrees the app is at fault (doubt.ts).
  */
 import path from "node:path";
-import { goalText, type DrillEventSink, type Fund, type GoalDetail, type LineResult, type SetupStuck, type Test } from "@dappdrill/core";
+import { DEFAULT_WALLET, goalText, type DrillEventSink, type Fund, type GoalDetail, type LineResult, type SetupStuck, type Test, type WalletId } from "@dappdrill/core";
 import { openSuite, type RunSuiteInput } from "../run/suite.js";
 import { askOwner, type AskInput } from "./ask.js";
 import { findCause } from "./cause.js";
@@ -29,6 +29,8 @@ export interface MakeInput extends RunSuiteInput {
   maxUsd?: number;
   /** What the makes of one makeTests spend together, in place of `maxUsd`, so its limit counts them all. */
   spending?: Spending;
+  /** The wallet the test is made with, and runs with once kept: the default one when left out. */
+  wallet?: WalletId;
 }
 
 export interface Made extends Omit<Proved, "test"> {
@@ -49,7 +51,8 @@ export async function makeTest(input: MakeInput, sink: DrillEventSink = () => {}
   const { suite, artifactsDir } = input;
   const spent = input.spending ?? spending(input.maxUsd);
   // Making is where a model does what has no code yet: the setup's lines too.
-  const open = await openSuite(input, sink, { byModel: true, fund: input.fund });
+  const wallet = input.wallet ?? DEFAULT_WALLET;
+  const open = await openSuite(input, sink, { byModel: true, fund: input.fund, wallet });
   const { env } = open;
   const settle = spent.follow(() => env.costUsd());
   let draftUsd = 0;
@@ -102,7 +105,7 @@ export async function makeTest(input: MakeInput, sink: DrillEventSink = () => {}
     if ("gaveUp" in draft) return done({ notes: draft.notes, blocker: draft.blocker, ...(await asked({ why: draft.gaveUp, runs: [], repairs: [], dismissed: [], findings: [] })) });
     notes.push(...draft.notes);
     const taken = new Set(suite.tests.map((t) => t.id));
-    const drafted: Test = input.fund ? { ...draft.test, fund: input.fund } : draft.test;
+    const drafted: Test = { ...draft.test, ...(input.fund ? { fund: input.fund } : {}), ...(wallet !== DEFAULT_WALLET ? { wallet } : {}) };
     let test = drafted;
     for (let n = 2; taken.has(test.id); n++) test = { ...drafted, id: `${drafted.id}-${n}` };
     say(`Drafted “${test.name}”: ${test.steps.length} lines, $${draftUsd.toFixed(2)}`);

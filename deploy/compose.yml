@@ -1,8 +1,10 @@
 # The engine's server: the worker on a virtual display, and Postgres, which the web app on Vercel reaches over TLS.
-# The worker serves its artifacts over HTTPS to the web app. Sized for 8 GB of RAM: one suite at a time, three
-# browsers each. How to set it up: deploy/README.md. Settings come from deploy/.env (start from deploy/env.example).
+# The worker serves its artifacts to the web app through the server's own Caddy (the `edge` network), which holds
+# HTTPS for ENGINE_DOMAIN. Sized for 8 GB of RAM: one suite at a time, three browsers each. How to set it up:
+# deploy/README.md. Settings come from deploy/.env (start from deploy/env.example).
 #
 #   cd deploy && docker compose up -d --build
+name: dappdrill
 
 x-logs: &logs
   logging:
@@ -17,8 +19,13 @@ x-worker: &worker
     DATABASE_URL: postgres://dappdrill:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}@db:5432/dappdrill
     ARTIFACTS_DIR: /app/data/artifacts
     DAPPDRILL_ARTIFACTS_PORT: "8080"
+    # The phone below, for the tests with a wallet on a phone.
+    DAPPDRILL_PHONES: adb://phone:5037
+    # Where the pinned builds of the wallets on a phone are (prepare.ts): Play is the only place they are published.
+    DAPPDRILL_WALLET_BUILDS: /builds
   volumes:
     - artifacts:/app/data
+    - ${WALLET_BUILDS_DIR:-./builds}:/builds:ro
 
 services:
   # The database's TLS certificate, made once for ENGINE_DOMAIN and good for ten years. The web app checks the
@@ -100,21 +107,38 @@ services:
       DAPPDRILL_MAKE_CONCURRENCY: ${DAPPDRILL_MAKE_CONCURRENCY:-1}
     depends_on:
       migrate: { condition: service_completed_successfully }
+    # The server's Caddy reaches the artifact links as dappdrill-worker:8080 (deploy/README.md).
+    networks:
+      default:
+      edge: { aliases: [dappdrill-worker] }
 
-  # HTTPS for ENGINE_DOMAIN, with a certificate from Let's Encrypt, in front of the worker's artifact links.
-  # The domain's A record must point at this server, and ports 80 and 443 must be open.
-  caddy:
+  # One Android phone, for the tests with a wallet on a phone (docs/plans/phone-wallets.md): 4 GB, about as much as
+  # three browsers. Its adb server is reached on the compose network only. Its disk is the `phone` volume: losing
+  # it means preparing the wallets again, as new installs.
+  phone:
     <<: *logs
-    image: caddy:2-alpine
+    build: { context: phone }
+    image: dappdrill-phone
     restart: unless-stopped
-    command: ["caddy", "reverse-proxy", "--from", "${ENGINE_DOMAIN}", "--to", "worker:8080"]
-    ports: ["80:80", "443:443"]
+    devices: ["/dev/kvm"]
+    environment:
+      PHONE_RAM_MB: ${PHONE_RAM_MB:-4096}
+      PHONE_CORES: ${PHONE_CORES:-4}
     volumes:
-      - caddy:/data
-    depends_on: [worker]
+      - phone:/data
 
-  # Every night: a dump of the database (the last 14 kept), and the artifacts of runs and makes older than
-  # ARTIFACTS_KEEP_DAYS deleted. Their results stay; only the videos, screenshots and traces go.
+  # Sets up each wallet on the phone the first time it boots, or when a wallet's pinned version changes, then exits.
+  # A wallet that is set up already is left as it is: setting it up again wipes it.
+  phone-prepare:
+    <<: *worker
+    restart: "no"
+    entrypoint: ["tini", "--"]
+    command: ["corepack", "pnpm", "phone", "prepare", "xaman", "--if-needed"]
+    depends_on:
+      phone: { condition: service_healthy }
+
+  # Every day: a dump of the database (the last 14 kept, in BACKUPS_DIR), and the artifacts of runs and makes
+  # older than ARTIFACTS_KEEP_DAYS deleted. Their results stay; only the videos, screenshots and traces go.
   nightly:
     <<: *logs
     image: postgres:17-alpine
@@ -126,20 +150,25 @@ services:
     command:
       - |
         while true; do
-          sleep 86400
           pg_dump -h db -U dappdrill -Fc -n public -n drizzle dappdrill > /backups/dappdrill-$$(date +%F).dump && echo "backed up"
           ls -1t /backups/*.dump | tail -n +15 | xargs -r rm --
           find /data/artifacts -mindepth 2 -maxdepth 2 -type d -mtime +$$KEEP_DAYS -exec rm -rf {} + && echo "old artifacts removed"
+          sleep 86400
         done
     volumes:
-      - backups:/backups
+      - ${BACKUPS_DIR:-backups}:/backups
       - artifacts:/data
     depends_on:
       db: { condition: service_healthy }
 
+networks:
+  # The server's Caddy (/opt/edge), the one thing on ports 80 and 443: `docker network create edge` if it isn't there.
+  edge:
+    external: true
+
 volumes:
+  phone:
   pgdata:
   dbcerts:
   artifacts:
   backups:
-  caddy:

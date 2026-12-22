@@ -1,6 +1,6 @@
 "use client";
 
-import { DEFAULT_WALLET, WalletProfileId } from "@dappdrill/core";
+import { DEFAULT_WALLET, WALLET_NAME, WalletProfileId, type TestWithId } from "@dappdrill/core";
 import { ArrowRight, Check, Clock, Globe } from "lucide-react";
 import { startTransition, useActionState, useState, useSyncExternalStore, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { createAppAction } from "@/actions/apps";
@@ -17,6 +17,7 @@ import { WalletIcon } from "@/components/web3-icons";
 import type { ActionResult } from "@/lib/action-result";
 import { CHAINS } from "@/lib/chains";
 import { cn } from "@/lib/utils";
+import { PHONE_WALLETS } from "@/lib/wallets";
 
 const WIDE = "(min-width: 64rem)";
 const MOTION = "duration-700 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none";
@@ -37,7 +38,7 @@ function useWide(): boolean {
 export function NewAppForm({ orgId, children }: { orgId: string; children: ReactNode }) {
   const [state, act, pending] = useActionState<ActionResult, FormData>(createAppAction, undefined);
   const [url, setUrl] = useState("");
-  const [also, setAlso] = useState<ReadonlySet<WalletProfileId>>(new Set());
+  const [also, setAlso] = useState<ReadonlySet<TestWithId>>(new Set());
   const answers = useHints();
   const { site, open, looking, missed } = useSite(url);
   const wide = useWide();
@@ -61,7 +62,7 @@ export function NewAppForm({ orgId, children }: { orgId: string; children: React
     <SitePreview
       site={site}
       open={open}
-      toolbar={[DEFAULT_WALLET, ...WalletProfileId.options.filter((w) => also.has(w))].map((w) => (
+      toolbar={[DEFAULT_WALLET, ...WalletProfileId.options.filter((w) => also.has(w)), ...PHONE_WALLETS.filter((w) => also.has(w))].map((w) => (
         <span key={w} className="flex animate-in duration-300 zoom-in-50">
           <WalletIcon wallet={w} />
         </span>
@@ -98,7 +99,7 @@ export function NewAppForm({ orgId, children }: { orgId: string; children: React
                   />
                   {(looking || open) && <InputGroupAddon align="inline-end">{looking ? <Spinner /> : <Check className="animate-in duration-300 zoom-in-50" />}</InputGroupAddon>}
                 </InputGroup>
-                <FieldDescription className={cn(missed && "animate-in duration-200 fade-in-0")}>{missed ? "We couldn't reach this site from here. You can still add it." : "We find the chains your app uses as we explore it."}</FieldDescription>
+                <FieldDescription className={cn(missed && "animate-in duration-200 fade-in-0")}>{missed ?? "We find the chains your app uses as we explore it."}</FieldDescription>
               </Field>
 
               {!wide && (
@@ -111,11 +112,15 @@ export function NewAppForm({ orgId, children }: { orgId: string; children: React
 
               <fieldset className="flex flex-col gap-3">
                 <legend className="mb-3 text-sm leading-none font-medium">Test with</legend>
-                <WalletChips also={also} onChange={setAlso} disabled={pending} name="testWith" />
+                <WalletChips also={also} onChange={setAlso} disabled={pending} name="testWith" phones />
                 <FieldDescription>
                   {also.size > 0
                     ? "Tests are made with the DappDrill wallet. Those that connect, sign or refuse run with each wallet ticked too."
                     : "Tests are made with the DappDrill wallet. Tick the wallets your users have to run the tests that connect or sign with them too."}
+                  {PHONE_WALLETS.some((w) => also.has(w)) &&
+                    ` ${PHONE_WALLETS.filter((w) => also.has(w))
+                      .map((w) => WALLET_NAME[w])
+                      .join(" and ")} gets tests of its own, made with it on a phone.`}
                 </FieldDescription>
               </fieldset>
             </CardContent>

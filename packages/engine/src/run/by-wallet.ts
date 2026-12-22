@@ -3,9 +3,10 @@
  * tests from its own setup and reset in a browser that has it. runSuite and repairSuite both go through here,
  * and what came of the tests is handed back in the suite's own order.
  */
-import { DEFAULT_WALLET, WALLET_NAME, walletsOf, type Suite, type TestResult, type WalletId } from "@dappdrill/core";
+import { DEFAULT_WALLET, isPhone, WALLET_NAME, walletsOf, type Suite, type TestResult, type WalletId } from "@dappdrill/core";
 import { unpacked } from "../wallet/extension/build.js";
-import { driverFor } from "../wallet/wallets.js";
+import { hasPhones } from "../phone/pool.js";
+import { driverFor, phoneDriverFor } from "../wallet/wallets.js";
 
 export interface WalletTurn {
   wallet: WalletId;
@@ -22,6 +23,15 @@ async function turnOf(wallet: WalletId): Promise<WalletTurn> {
   // DappDrill's own wallet has no extension, so no build either.
   if (wallet === "builtin") return { wallet, ran: { id: wallet } };
   let ran: WalletTurn["ran"] = { id: wallet };
+  // A wallet on a phone is installed on the phones by `pnpm phone prepare`: here there is only a phone to be had.
+  if (isPhone(wallet)) {
+    try {
+      ran = { id: wallet, version: phoneDriverFor(wallet).build.version };
+    } catch (e) {
+      return { wallet, ran, cannot: message(e) };
+    }
+    return hasPhones() ? { wallet, ran } : { wallet, ran, cannot: `No phone is set up for ${WALLET_NAME[wallet]} tests: DAPPDRILL_PHONES names none.` };
+  }
   try {
     const driver = driverFor(wallet);
     ran = { id: wallet, version: driver.build.version };

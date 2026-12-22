@@ -17,6 +17,13 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/* \
   && mkdir -p /tmp/.X11-unix && chmod 1777 /tmp/.X11-unix
 
+# adb, for the tests with a wallet on a phone: the same platform-tools as the phone's (deploy/phone/Dockerfile).
+RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/* \
+  && curl -fsSL -o /tmp/pt.zip https://dl.google.com/android/repository/platform-tools_r37.0.3-linux.zip \
+  && echo "e1579b288a7ae4e9bc28dedec6a154d78b3c04ed  /tmp/pt.zip" | sha1sum -c - \
+  && unzip -q /tmp/pt.zip -d /opt && rm /tmp/pt.zip
+ENV ADB=/opt/platform-tools/adb
+
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 CI=1
 WORKDIR /app
 RUN chown node:node /app
@@ -32,6 +39,7 @@ COPY --chown=node:node packages/cli/package.json packages/cli/
 COPY --chown=node:node packages/core/package.json packages/core/
 COPY --chown=node:node packages/db/package.json packages/db/
 COPY --chown=node:node packages/engine/package.json packages/engine/
+COPY --chown=node:node packages/net/package.json packages/net/
 RUN corepack pnpm install --frozen-lockfile
 
 # Chromium for both launchers (launch.ts): Playwright's, and Patchright's for DAPPDRILL_STEALTH. Their system

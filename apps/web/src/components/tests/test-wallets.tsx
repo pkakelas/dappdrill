@@ -1,6 +1,6 @@
 "use client";
 
-import { WALLET_NAME, WalletId } from "@dappdrill/core";
+import { isPhone, WALLET_NAME, WalletId } from "@dappdrill/core";
 import { useState, useTransition } from "react";
 import { setWalletsAction } from "@/actions/tests";
 import { cx } from "@/components/ui";
@@ -22,6 +22,9 @@ export function TestWallets({ test, onClose }: { test?: ListItem; onClose: () =>
     </Dialog>
   );
 }
+
+/** The wallets a test can be copied for here. A wallet on a phone needs the phones in the worker first (docs/plans/phone-wallets.md, step 2). */
+const CHOICES = WalletId.options.filter((w) => !isPhone(w));
 
 function Choose({ test, onClose }: { test: ListItem; onClose: () => void }) {
   const had = test.kin.map((k) => k.wallet);
@@ -54,7 +57,7 @@ function Choose({ test, onClose }: { test: ListItem; onClose: () => void }) {
 
       <fieldset disabled={pending} className="flex flex-col gap-1.5">
         <legend className="sr-only">Wallets</legend>
-        {WalletId.options.map((w) => {
+        {CHOICES.map((w) => {
           const fixed = w === own;
           return (
             <label key={w} className={cx("flex h-11 items-center gap-3 rounded-lg border px-3 text-sm transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring", fixed ? "cursor-default" : "cursor-pointer hover:bg-foreground/[0.035]")}>

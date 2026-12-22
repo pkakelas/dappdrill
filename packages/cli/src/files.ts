@@ -56,8 +56,15 @@ export async function loadTests(path: string): Promise<TestsFile> {
  * `fresh` is the file to start from when there is none yet. Returns the file as written.
  */
 export async function addToTests(path: string, fresh: TestsFile, add: { notes?: Note[]; tests?: Test[] } & Partial<Pick<TestsFile, "chains" | "account" | "fund">>): Promise<TestsFile> {
-  const now = (await access(path).then(() => true, () => false)) ? await loadTests(path) : fresh;
-  const next: TestsFile = { ...now, chains: add.chains ?? now.chains, account: add.account ?? now.account, fund: add.fund ?? now.fund, notes: [...now.notes], tests: [...now.tests] };
+  const now = (await access(path).then(
+    () => true,
+    () => false,
+  ))
+    ? await loadTests(path)
+    : fresh;
+  // A wallet's own start that this make began with (a wallet on a phone, apart from the default's) is kept, and never one the file has.
+  const wallets = fresh.wallets || now.wallets ? { ...fresh.wallets, ...now.wallets } : undefined;
+  const next: TestsFile = { ...now, ...(wallets ? { wallets } : {}), chains: add.chains ?? now.chains, account: add.account ?? now.account, fund: add.fund ?? now.fund, notes: [...now.notes], tests: [...now.tests] };
   for (const note of add.notes ?? []) if (!next.notes.some((n) => n.text === note.text)) next.notes.push(note);
   for (const t of add.tests ?? []) {
     let test = t;

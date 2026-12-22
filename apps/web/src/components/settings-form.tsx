@@ -1,6 +1,6 @@
 "use client";
 
-import { BOT_GUIDE_URL, chainName, DEFAULT_WALLET, WALLET_NAME, WalletProfileId } from "@dappdrill/core";
+import { BOT_GUIDE_URL, chainName, DEFAULT_WALLET, WALLET_NAME, WalletProfileId, type TestWithId, type WalletId } from "@dappdrill/core";
 import { Globe, Plus, X } from "lucide-react";
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { saveSettingsAction } from "@/actions/apps";
@@ -21,6 +21,7 @@ import { ChainIcon, WalletIcon } from "@/components/web3-icons";
 import type { ActionResult } from "@/lib/action-result";
 import { plural } from "@/lib/format";
 import { CHAINS } from "@/lib/chains";
+import { PHONE_WALLETS } from "@/lib/wallets";
 
 /** A chain the owner gave an RPC for. */
 type GivenChain = { rpcUrl: string; chainId?: number; name?: string };
@@ -37,9 +38,9 @@ export interface SettingsDefaults {
   /** The app was explored and showed no chain. */
   unseen: boolean;
   /** The real wallets the app is tested with too. */
-  testWith: WalletProfileId[];
+  testWith: TestWithId[];
   /** How many tests run with each real wallet: all of them are deleted when the wallet is unticked. */
-  copies: Partial<Record<WalletProfileId, number>>;
+  copies: Partial<Record<WalletId, number>>;
   /** How many of the app's tests have to do with the wallet, so would be copied for a wallet ticked, of `total`. */
   uses: number;
   total: number;
@@ -108,11 +109,13 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
   const [state, act, pending] = useActionState<ActionResult, FormData>(saveSettingsAction, undefined);
   const [given, setGiven] = useState(() => d.chains.map((row, key) => ({ ...row, key })));
   const nextKey = useRef(d.chains.length);
-  const [also, setAlso] = useState<ReadonlySet<WalletProfileId>>(() => new Set(d.testWith));
+  const [also, setAlso] = useState<ReadonlySet<TestWithId>>(() => new Set(d.testWith));
   // Unticking a wallet deletes its copies once saved: said before Save, not after.
   const dropping = d.testWith.filter((w) => !also.has(w) && d.copies[w]);
   // Wallets some tests were copied for one by one, from the tests page, without the app being tested with them.
   const oneByOne = WalletProfileId.options.filter((w) => !also.has(w) && !d.testWith.includes(w) && d.copies[w]);
+  // A wallet on a phone ticked here gets tests of its own, made with it once saved.
+  const looking = PHONE_WALLETS.filter((w) => also.has(w) && !d.testWith.includes(w));
   const hints = useHints(d);
 
   // Typing marks the form as edited; the rest is compared, since buttons change it without a change event.
@@ -180,7 +183,7 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
                       <ChainIcon chain={{ id }} />
                     </span>
                   ))}
-                  {[DEFAULT_WALLET, ...WalletProfileId.options.filter((w) => also.has(w) || oneByOne.includes(w))].map((w) => (
+                  {[DEFAULT_WALLET, ...WalletProfileId.options.filter((w) => also.has(w) || oneByOne.includes(w)), ...PHONE_WALLETS.filter((w) => also.has(w))].map((w) => (
                     <span key={w} className="flex animate-in duration-300 zoom-in-50">
                       <WalletIcon wallet={w} />
                     </span>
@@ -195,13 +198,14 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
         </section>
 
         <SettingsSection id="wallets" title="Test with" hint="The wallets your tests run with.">
-          <WalletChips also={also} onChange={setAlso} name="testWith" />
+          <WalletChips also={also} onChange={setAlso} name="testWith" phones />
           <p className="text-sm text-muted-foreground">{testWithNote(d.uses, d.total)}</p>
           {oneByOne.map((w) => (
             <p key={w} className="text-sm text-muted-foreground">
               {plural(d.copies[w]!, "test")} also {d.copies[w] === 1 ? "runs" : "run"} with {WALLET_NAME[w]}, copied one by one. Tick it to run every test that connects or signs with it too.
             </p>
           ))}
+          {looking.length > 0 && <p className="text-sm text-muted-foreground">Saving starts making {looking.map((w) => WALLET_NAME[w]).join(" and ")}&apos;s own tests, on a phone: a look over your app with it, then a test for each thing found.</p>}
           {dropping.length > 0 && <p className="text-sm text-warn">Saving deletes {dropping.map((w) => `${WALLET_NAME[w]}'s ${plural(d.copies[w]!, "test")}`).join(" and ")} with their results.</p>}
         </SettingsSection>
 

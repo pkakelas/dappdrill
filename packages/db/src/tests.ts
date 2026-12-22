@@ -3,7 +3,7 @@
  * Anything that needs a job returns ids; the caller sends the job.
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, lte, max, min, or, sql, type SQL } from "drizzle-orm";
-import { DEFAULT_WALLET, linesForWallet, newId, setupForWallet, Suite, Test, usesWallet, WalletId, WalletProfileId, withStart, type Fault, type LineResult, type Verdict } from "@dappdrill/core";
+import { canCopy, DEFAULT_WALLET, familyOf, isPhone, linesForWallet, newId, setupForWallet, Suite, Test, WalletId, WalletProfileId, withStart, type Fault, type LineResult, type PhoneWalletId, type TestWithId, type Verdict } from "@dappdrill/core";
 import type { Db } from "./client.js";
 import { apps, makes, testRuns, tests, type RepairState, type RunStatus, type Trigger } from "./schema/app.js";
 
@@ -101,7 +101,8 @@ const taken = (t: TestRow, wallet: WalletId, listedAs: WalletProfileId) => ({
 /**
  * Copies of these tests that run with another wallet, made in one go. A copy has the test's name, group, goal, lines,
  * values, funds and faults, and sits beside it in the list. A copy asked of a copy is one more of its original's,
- * and none is made where the original has one for the wallet already, or runs with it itself. When the wallet
+ * and none is made where the original has one for the wallet already, runs with it itself, or is on another kind
+ * of chain than the wallet speaks. When the wallet
  * isn't the one the app lists the default as, the app needs a way in for it of its own: the default setup's
  * lines with the wallet's name, to record in the repair its first run asks for, as are the copy's own lines
  * that name the default's brand. Returns the copies made.
@@ -113,7 +114,7 @@ export async function addCopies(db: Conn, appId: string, testIds: string[], wall
     const [app] = await tx.select().from(apps).where(eq(apps.id, appId)).for("update");
     if (!app || testIds.length === 0) return [];
     // A make copies a kept test for the wallets the app is tested with as they stand now, not as they stood when it read them.
-    if (ifTestedWith && !app.settings.testWith?.includes(asked as WalletProfileId)) return [];
+    if (ifTestedWith && !app.settings.testWith?.includes(asked as TestWithId)) return [];
     const listedAs = listedAsOf(app);
     const picked = await tx
       .select({ id: tests.id, of: tests.variantOf })
@@ -130,7 +131,7 @@ export async function addCopies(db: Conn, appId: string, testIds: string[], wall
       .select({ of: tests.variantOf })
       .from(tests)
       .where(and(inArray(tests.variantOf, rootIds), eq(tests.wallet, asked)));
-    const missing = roots.filter((t) => rowWallet(t) !== asked && !had.some((h) => h.of === t.id));
+    const missing = roots.filter((t) => rowWallet(t) !== asked && familyOf(rowWallet(t)) === familyOf(asked) && !had.some((h) => h.of === t.id));
     if (missing.length === 0) return [];
     const made = await tx
       .insert(tests)
@@ -148,19 +149,25 @@ export async function addCopies(db: Conn, appId: string, testIds: string[], wall
 }
 
 /**
- * The real wallets the app is tested with, as ticked: a wallet ticked now gets a copy of each test that has to do
- * with the wallet, and one no longer ticked loses every test that runs with it, with their results (a running one
- * is asked to stop). Tests kept later are copied by the make. Done with the app's row locked, so a make copying a
- * test at the same time sees the wallets either before or after. Returns the copies made and how many were deleted.
+ * The real wallets the app is tested with, as ticked: a wallet ticked now gets a copy of each test it can do
+ * (`canCopy`), and one no longer ticked loses every test that runs with it, copies and its own alike, with their
+ * results (a running one is asked to stop). A wallet on a phone ticked now gets tests of its own too, from a look
+ * the caller starts for each of `looks`; one on another kind of chain than the app's tests starts from none of
+ * their lines. Tests kept later are copied by the make. Done with the app's row locked, so a make copying a test
+ * at the same time sees the wallets either before or after. Returns the copies made and how many were deleted.
  */
-export async function setTestWith(db: Conn, appId: string, wanted: WalletProfileId[]): Promise<{ made: TestRow[]; deleted: number }> {
+export async function setTestWith(db: Conn, appId: string, wanted: TestWithId[]): Promise<{ made: TestRow[]; deleted: number; looks: PhoneWalletId[] }> {
   return db.transaction(async (tx) => {
     const [app] = await tx.select().from(apps).where(eq(apps.id, appId)).for("update");
-    if (!app) return { made: [], deleted: 0 };
+    if (!app) return { made: [], deleted: 0, looks: [] };
     const had = app.settings.testWith ?? [];
+    const added = wanted.filter((w) => !had.includes(w));
+    const looks = added.filter(isPhone);
+    let suite = app.suite;
+    for (const w of looks) if (familyOf(w) !== familyOf(DEFAULT_WALLET) && !suite.wallets?.[w]) suite = { ...suite, wallets: { ...suite.wallets, [w]: { apart: true } } };
     await tx
       .update(apps)
-      .set({ settings: { ...app.settings, testWith: wanted.length ? wanted : undefined } })
+      .set({ settings: { ...app.settings, testWith: wanted.length ? wanted : undefined }, suite })
       .where(eq(apps.id, appId));
 
     const rows = await appTests(tx, appId);
@@ -174,10 +181,12 @@ export async function setTestWith(db: Conn, appId: string, wanted: WalletProfile
       await tx.delete(tests).where(and(eq(tests.appId, appId), inArray(tests.id, dropped)));
     }
 
-    const uses = rows.filter((t) => isOriginal(t) && usesWallet(t)).map((t) => t.id);
     const made: TestRow[] = [];
-    for (const wallet of wanted.filter((w) => !had.includes(w))) made.push(...(await addCopies(tx, appId, uses, wallet)));
-    return { made, deleted: dropped.length };
+    for (const wallet of added) {
+      const can = rows.filter((t) => isOriginal(t) && canCopy({ ...t, wallet: rowWallet(t) }, wallet)).map((t) => t.id);
+      made.push(...(await addCopies(tx, appId, can, wallet)));
+    }
+    return { made, deleted: dropped.length, looks };
   });
 }
 

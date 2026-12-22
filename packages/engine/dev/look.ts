@@ -13,7 +13,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { lookForGoals } from "../src/api.js";
-import { addToSuite, ownWalletOnly, fromCwd, loadTarget, outDir, readSuite, secs, TARGET_FLAGS, TARGET_USAGE } from "./target.js";
+import { addToSuite, makeWith, fromCwd, loadTarget, outDir, readSuite, secs, TARGET_FLAGS, TARGET_USAGE } from "./target.js";
 
 const { positionals, values: flags } = parseArgs({
   allowPositionals: true,
@@ -26,14 +26,14 @@ if (!url || !suiteFile) {
 }
 
 const suitePath = fromCwd(suiteFile);
-ownWalletOnly(flags);
+const wallet = makeWith(flags);
 const suite = await readSuite(suitePath);
 const target = await loadTarget(url, flags);
 const out = outDir("looked", url);
 await mkdir(out, { recursive: true });
 
 const t0 = Date.now();
-const looked = await lookForGoals({ target, suite, artifactsDir: out, headless: !flags.headed }, undefined, (text) => console.log(`[${secs(Date.now() - t0).trim()}] ${text}`));
+const looked = await lookForGoals({ target, suite, wallet, artifactsDir: out, headless: !flags.headed }, undefined, (text) => console.log(`[${secs(Date.now() - t0).trim()}] ${text}`));
 await writeFile(path.join(out, "looked.json"), JSON.stringify(looked, null, 2));
 
 if (looked.summary) console.log(`\n${looked.summary}`);

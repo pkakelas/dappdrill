@@ -193,7 +193,7 @@ describe("session", () => {
       expect(session.wallet.requests().filter((r) => r.kind === "sign" && r.outcome === "approved")).toHaveLength(2);
 
       // the chain itself has it
-      const held = await chains.client(CHAIN_ID).readContract({ abi: TOKEN_ABI, address: fx.token, functionName: "balanceOf", args: [session.wallet.accounts.A] });
+      const held = await chains.client(CHAIN_ID).readContract({ abi: TOKEN_ABI, address: fx.token, functionName: "balanceOf", args: [session.wallet.accounts.A as `0x${string}`] });
       expect(held).toBe(995_000_000n);
 
       // second deposit: reject it

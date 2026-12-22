@@ -47,6 +47,9 @@ packages/engine   The backend that drills a dApp. No DB. Public API in src/api.t
   src/inbox/        A throwaway inbox for apps that sign in by email code
   src/fake/         Canned engine for UI work (DAPPDRILL_FAKE_ENGINE=1)
   src/signing/      Signing review: decode, simulate (an eth_call on the chain), approvals, source/proxy/age, known-bad, UI match
+packages/net      Which addresses may be opened. An app's URL and its RPCs come from anybody, so the worker and the web app open public
+                  addresses only: `openFetch` for requests from Node, a filtering proxy on this machine for every test browser, and
+                  `refusalFor` to say so early in a form. Redirects are checked too
 packages/cli      `dappdrill make` / `dappdrill run` / `dappdrill repair` over a committed tests file (JSON + Markdown + JUnit output)
 apps/worker       pg-boss jobs: makes, test runs, repairs, scheduled runs. Engine events → DB
 apps/web          Next.js app: auth (Better Auth, email/password + Google), organizations, all product pages
@@ -133,6 +136,8 @@ A run asked against another deploy goes only to the app's own host or one its or
   a mainnet: which chain and which key an app is tested with is its owner's call.
 - Signing review verdicts are Dangerous / Check this / Looks consistent, and never "safe".
   Data from indexers or explorers that we couldn't confirm on the chain is marked unverified.
+- A URL somebody gave is opened from Node with `openFetch` (`@dappdrill/net`), never `fetch`, and a browser is launched only through
+  `browser/launch.ts`. Internal addresses open only with `DAPPDRILL_DEV=1`, in the CLI and in the engine's dev commands.
 - Never bypass CAPTCHAs or bot checks. If blocked, report it as blocked.
 - UI copy is plain: no "AI" badges or gradients, and "simulate" only means transaction simulation.
   A test's outcome is Passed / Failed / Couldn't verify (plus Running, Queued, Stopped, Not run yet). A failure

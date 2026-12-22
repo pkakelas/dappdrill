@@ -176,7 +176,7 @@ function serverFor(userId: string): McpServer {
       if (!app) return no(NO_APP);
       let elsewhere: string | undefined;
       if (url) {
-        const deploy = deployOf(app, url);
+        const deploy = await deployOf(app, url);
         if ("error" in deploy) return no(deploy.error);
         elsewhere = deploy.url;
         // The address comes from an agent, which may have read it anywhere, and the tests sign with funded keys:

@@ -8,6 +8,7 @@ import path from "node:path";
 import { concat, encodeFunctionData, erc20Abi, keccak256, parseEther, parseUnits, stringToHex, toHex } from "viem";
 import { generatePrivateKey, privateKeyToAccount, type PrivateKeyAccount } from "viem/accounts";
 import { chainInfo, DEFAULT_WALLET, fundText, missingChainLine, nowIso, shortAddress, type ChainConfig, type DrillEvent, type DrillEventSink, type DrillTarget, type Fund, type WalletId } from "@dappdrill/core";
+import { refusalFor } from "@dappdrill/net";
 import { createLlm } from "../agent/index.js";
 import { openInbox } from "../inbox/index.js";
 import { detectChains, startChains } from "../runtime.js";
@@ -57,6 +58,9 @@ export async function openEnv(input: DrillTarget, sink: DrillEventSink, opts: { 
     await wrapped({ type: "log", level, message, at: nowIso() });
   };
 
+  // Only to say so plainly and before anything is paid: every connection is checked as it is made, a chain's too.
+  const refused = await refusalFor(input.url);
+  if (refused) throw new Error(refused);
   let configs = withoutFallback(input.chains);
   if (configs.length === 0) {
     await log("Detecting which chains the app uses");

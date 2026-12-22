@@ -1,5 +1,6 @@
 import { createPublicClient, http, type PublicClient } from "viem";
 import { chainInfo, type ChainConfig, type MissingChain } from "@dappdrill/core";
+import { openFetch, refusalFor } from "@dappdrill/net";
 import type { AddChainRequest, ChainController } from "../types.js";
 import { JsonRpcError, probeChainId, rpcCall } from "./rpc.js";
 
@@ -37,7 +38,12 @@ const MAX_HINTS = 6;
  */
 export async function configForApp(req: AddChainRequest): Promise<ChainConfig> {
   const info = chainInfo(req.id);
-  if (info) return { id: info.id, name: info.name, rpcUrl: info.rpcUrl, fromApp: true };
+  if (info) {
+    // A development chain the app still lists is on nobody's machine here.
+    const refused = await refusalFor(info.rpcUrl);
+    if (refused) throw new Error(refused);
+    return { id: info.id, name: info.name, rpcUrl: info.rpcUrl, fromApp: true };
+  }
   const offered = req.rpcUrls.filter((u) => /^https?:\/\//i.test(u)).slice(0, 3);
   const hints = (req.rpcHints ?? []).filter((u) => /^https?:\/\//i.test(u) && !offered.includes(u)).slice(0, MAX_HINTS);
   const candidates = [...offered, ...hints];
@@ -116,7 +122,8 @@ class Controller implements ChainController {
 
   client(chainId: number): PublicClient {
     const e = this.entry(chainId);
-    e.client ??= createPublicClient({ transport: http(e.config.rpcUrl, { retryCount: 1 }) });
+    // No ccipRead: with it a contract can name any address, and viem fetches it from here.
+    e.client ??= createPublicClient({ ccipRead: false, transport: http(e.config.rpcUrl, { retryCount: 1, fetchFn: (url, init) => openFetch(url as string, init) }) });
     return e.client;
   }
 

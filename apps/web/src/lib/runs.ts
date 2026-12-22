@@ -4,6 +4,7 @@
  */
 import "server-only";
 import { appTests, db, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, testRuns, tests, type Trigger } from "@dappdrill/db";
+import { refusalFor } from "@dappdrill/net";
 import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { enqueue } from "./jobs";
@@ -33,10 +34,12 @@ export const DeployUrl = z
   .max(2000)
   .pipe(z.url({ protocol: /^https?$/, error: "Give the deploy's address, starting with http:// or https://." }));
 
-/** The deploy a run is asked against, read: nothing when it is the app's own URL, which is a plain run. */
-export function deployOf(app: Pick<App, "url">, url: string): { url?: string } | { error: string } {
+/** The deploy a run is asked against, read: nothing when it is the app's own URL, which is a plain run. An internal address is refused. */
+export async function deployOf(app: Pick<App, "url">, url: string): Promise<{ url?: string } | { error: string }> {
   const parsed = DeployUrl.safeParse(url);
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "That address couldn't be read." };
+  const refused = await refusalFor(parsed.data);
+  if (refused) return { error: refused };
   return { url: new URL(parsed.data).href === new URL(app.url).href ? undefined : parsed.data };
 }
 

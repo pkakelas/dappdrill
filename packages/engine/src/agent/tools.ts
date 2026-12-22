@@ -8,10 +8,12 @@ import { z } from "zod";
 import { chainName, nowIso, type Blocked, type Locator, type Step, type WalletRequest, describeBlock } from "@dappdrill/core";
 import { detectBotCheck } from "../browser/access.js";
 import { fillField } from "../replay/fill.js";
+import { scanCode } from "../replay/replay.js";
 import { waitQuiet } from "../replay/quiet.js";
 import type { AgentTool, AgentToolResult, DrillSession, Inbox } from "../types.js";
 import { elementByRef, formatSnapshot, locatorFor, takeSnapshot } from "./snapshot.js";
 import { decodeWalletRequest, matchTypedAmount } from "./wallet-decode.js";
+import { evmAddress } from "../wallet/session-wallet.js";
 
 const SETTLE_MS = 600;
 /** How long a busy button gets to finish before the model looks at the page. */
@@ -164,7 +166,9 @@ export function browserTools(ctx: ToolContext): AgentTool[] {
         optional: z
           .boolean()
           .optional()
-          .describe("True for a click that is made only when the page asks for it: a one-time prompt (terms, cookie banner, onboarding, one-time trading setup), a confirmation that doesn't always come, a row that may not be listed. Replays go on without it, and without the signature it asks for, when it isn't there."),
+          .describe(
+            "True for a click that is made only when the page asks for it: a one-time prompt (terms, cookie banner, onboarding, one-time trading setup), a confirmation that doesn't always come, a row that may not be listed. Replays go on without it, and without the signature it asks for, when it isn't there.",
+          ),
       }),
       handler: async ({ ref, why, optional }) => {
         const { locator, el } = await target(ref);
@@ -263,7 +267,9 @@ export function browserTools(ctx: ToolContext): AgentTool[] {
       description: "Go back in browser history.",
       schema: z.object({}),
       handler: async () => {
-        await page().goBack({ waitUntil: "domcontentloaded", timeout: 10_000 }).catch(() => null);
+        await page()
+          .goBack({ waitUntil: "domcontentloaded", timeout: 10_000 })
+          .catch(() => null);
         did("Went back a page");
         return after("Went back.");
       },
@@ -285,7 +291,10 @@ export function browserTools(ctx: ToolContext): AgentTool[] {
       name: "wallet_approve",
       description: "Approve the pending signing request (transaction or signature) in the wallet. Records a wallet step with what the request must look like on replay.",
       schema: z.object({
-        optional: z.boolean().optional().describe("True when the app doesn't ask for this every time (\"approve the wallet request if one comes\"). Replays go on without it when nothing is asked; a request that does come must still look like this one."),
+        optional: z
+          .boolean()
+          .optional()
+          .describe('True when the app doesn\'t ask for this every time ("approve the wallet request if one comes"). Replays go on without it when nothing is asked; a request that does come must still look like this one.'),
       }),
       handler: async ({ optional }) => {
         const pending = pendingSign(session);
@@ -330,6 +339,27 @@ export function browserTools(ctx: ToolContext): AgentTool[] {
         return `The wallet will refuse the next ${said} the app asks for. Now do what makes the app ask.`;
       },
     },
+    ...(session.wallet.scan
+      ? [
+          {
+            name: "scan_qr",
+            description:
+              "The wallet is on a phone. Scan the QR code the app shows (to connect or sign in with the phone, or to sign), as the user holds their phone up to the screen. The phone opens what it says and its wallet asks; a request to connect is answered at once, unless wallet_refuse_next came first. Pass the ref of the code's element when the page shows more than one.",
+            schema: z.object({ ref: z.string().optional().describe("The element the code is in, from the snapshot. Leave out to read the code anywhere on the page.") }),
+            handler: async ({ ref }: { ref?: string }) => {
+              const at = ref ? await target(ref) : undefined;
+              try {
+                await scanCode(session, at && (async () => at.el), 15_000, ref);
+              } catch (e) {
+                return e instanceof Error ? e.message : String(e);
+              }
+              recorder.add({ kind: "scan", ...(at ? { target: at.locator } : {}) });
+              did("Scanned the code with the phone");
+              return after("Scanned the code with the phone. What its wallet asked is below.");
+            },
+          } satisfies AgentTool,
+        ]
+      : []),
     {
       name: "inbox_code",
       description: "Wait for the login code emailed to the test inbox and type it into the given field. Only for email-code logins.",
@@ -393,8 +423,10 @@ export async function settle(session: DrillSession): Promise<void> {
 
 /** What the test wallet holds on the chain it is on, for a model that would otherwise take a page showing 0 at its word. */
 export async function walletLine(session: DrillSession): Promise<string> {
+  // A wallet on a phone: the page can't reach it, and its account isn't on an EVM chain.
+  if (session.wallet.scan) return `The user's wallet is on their phone, with account ${session.wallet.address()}. The page can't reach it: where the app shows a QR code for it, scan_qr scans it and the wallet on the phone asks.`;
   try {
-    const address = session.wallet.address();
+    const address = evmAddress(session.wallet.address());
     const chainId = session.wallet.chainId();
     const wei = await session.chains.client(chainId).getBalance({ address });
     return `The test wallet ${address} holds ${formatEther(wei)} of the native coin on ${chainName(chainId)}.`;

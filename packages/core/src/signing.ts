@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { WalletProfileId } from "./script.js";
+import { WalletId } from "./script.js";
 
 /** A request the dApp sent to the wallet. */
 export const WalletRequest = z.object({
@@ -8,8 +8,8 @@ export const WalletRequest = z.object({
   params: z.unknown().optional(),
   chainId: z.number().int(),
   from: z.string().optional(),
-  /** The injected wallet the dApp sent it to (matters when two are installed). */
-  wallet: WalletProfileId.optional(),
+  /** The wallet the dApp sent it to (matters when two are installed). */
+  wallet: WalletId.optional(),
   /** connect: eth_requestAccounts etc.; switch: chain changes; sign: anything that needs a signature. */
   kind: z.enum(["connect", "switch", "sign", "other"]),
   at: z.string(),

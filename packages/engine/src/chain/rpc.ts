@@ -4,6 +4,7 @@
  * to the page or the wallet unchanged.
  */
 import { createServer } from "node:net";
+import { openFetch } from "@dappdrill/net";
 
 export class JsonRpcError extends Error {
   constructor(
@@ -40,7 +41,7 @@ export async function rpcCall(url: string, method: string, params: unknown[] = [
   const delays = opts.retryDelaysMs ?? RETRY_DELAYS_MS;
   let res: Response;
   for (let attempt = 0; ; attempt++) {
-    res = await fetch(url, {
+    res = await openFetch(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: nextId++, method, params }),
