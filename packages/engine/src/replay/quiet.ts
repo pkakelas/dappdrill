@@ -7,8 +7,11 @@
  */
 import type { Page } from "playwright";
 
-/** A disabled button reading like this is still working on something. */
-const BUSY_TEXT = /confirm|pending|processing|loading|submitting|waiting|sending|signing|approving|depositing|withdrawing|swapping|in progress|\.{3}|…/i;
+/**
+ * A disabled button reading like this is still working on something. A bare "Confirm" isn't: it is greyed out
+ * until the form is filled in, and no wait would end that. "Confirm in your wallet" is.
+ */
+const BUSY_TEXT = /confirming|confirm\b.*\bin\b|pending|processing|loading|submitting|waiting|sending|signing|approving|depositing|withdrawing|swapping|in progress|\.{3}|…/i;
 
 /** The label of a visible button that is disabled and reads busy ("Placing…", "Confirming"), if any. */
 export async function busyButton(page: Page): Promise<string | undefined> {
