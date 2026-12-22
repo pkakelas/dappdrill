@@ -138,7 +138,7 @@ describe.skipIf(!db)("setTestWith", () => {
       expect(made.map((t) => [t.variantOf, t.wallet])).toEqual([[connected, "rabby"]]);
       expect(deleted).toBe(0);
       expect((await settingsOf(tx, app.id)).testWith).toEqual(["rabby"]);
-      expect(await setTestWith(tx, app.id, ["rabby"])).toEqual({ made: [], deleted: 0 });
+      expect(await setTestWith(tx, app.id, ["rabby"])).toEqual({ made: [], deleted: 0, looks: [] });
     });
   });
 

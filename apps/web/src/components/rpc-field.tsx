@@ -33,7 +33,7 @@ export function useRpcCheck(url: string, enabled: boolean): RpcCheck {
 
 type RpcFieldProps = { ref?: Ref<HTMLInputElement>; id?: string; autoFocus?: boolean; value: string; onChange: (value: string) => void; check: RpcCheck; chain?: string; invalid: boolean; className?: string };
 
-/** The RPC URL of a chain we don't list, naming the chain once it answers. */
+/** The RPC URL of a chain, naming the chain once it answers. */
 export function RpcField({ ref, id, autoFocus, value, onChange, check, chain, invalid, className }: RpcFieldProps) {
   return (
     <InputGroup className={className}>
@@ -69,10 +69,4 @@ export function RpcField({ ref, id, autoFocus, value, onChange, check, chain, in
       )}
     </InputGroup>
   );
-}
-
-/** Where the tests will run, said under the chain choice. */
-export function chainNote({ name, other }: { name?: string; other: boolean }) {
-  if (!name) return other ? "Paste the RPC your app uses and we'll work out the chain." : "We'll see which chain your app connects to.";
-  return `Tests run on ${name}. What a test signs is sent there.`;
 }

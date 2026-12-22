@@ -1,14 +1,12 @@
 "use client";
 
 import { BOT_GUIDE_URL, chainName, DEFAULT_WALLET, WALLET_NAME, WalletProfileId, type TestWithId, type WalletId } from "@dappdrill/core";
-import { PHONE_WALLETS } from "@/lib/wallets";
-import { Globe, Plus, ScanSearch, X } from "lucide-react";
-import Link from "next/link";
+import { Globe, Plus, X } from "lucide-react";
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { saveSettingsAction } from "@/actions/apps";
-import { AccountField, CHIP, type AccountChoice, type FundDefault } from "@/components/account-field";
+import { AccountField, type AccountChoice, type FundDefault } from "@/components/account-field";
 import { HintRows, useHints } from "@/components/app-hints";
-import { chainNote, RpcField, useRpcCheck } from "@/components/rpc-field";
+import { RpcField, useRpcCheck } from "@/components/rpc-field";
 import { BrowserWindow, LastFrame } from "@/components/site-preview";
 import { cx, SettingsSection } from "@/components/ui";
 import { Button } from "@/components/ui/button";
@@ -18,14 +16,15 @@ import { Input } from "@/components/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { ListedAsSelect } from "@/components/listed-as";
 import { WalletChips } from "@/components/wallet-chips";
 import { ChainIcon, WalletIcon } from "@/components/web3-icons";
 import type { ActionResult } from "@/lib/action-result";
 import { plural } from "@/lib/format";
-import { CHAIN_GROUPS, CHAINS } from "@/lib/chains";
+import { CHAINS } from "@/lib/chains";
+import { PHONE_WALLETS } from "@/lib/wallets";
 
-type OtherChain = { rpcUrl: string; chainId?: number };
+/** A chain the owner gave an RPC for. */
+type GivenChain = { rpcUrl: string; chainId?: number; name?: string };
 
 export interface SettingsDefaults {
   name: string;
@@ -33,10 +32,11 @@ export interface SettingsDefaults {
   hints: string;
   funding: string;
   signing: "allowed" | "setup" | "refused";
-  chains: number[];
-  otherChains: OtherChain[];
-  /** The name our wallet goes by in the app. */
-  wallet: WalletProfileId;
+  chains: GivenChain[];
+  /** The chains the app was seen to use. */
+  found: { id: number; name: string }[];
+  /** The app was explored and showed no chain. */
+  unseen: boolean;
   /** The real wallets the app is tested with too. */
   testWith: TestWithId[];
   /** How many tests run with each real wallet: all of them are deleted when the wallet is unticked. */
@@ -51,8 +51,6 @@ export interface SettingsDefaults {
   headerNames: string[];
   storage: string;
   responses: string;
-  schedule: string;
-  verified: boolean;
 }
 
 const MAX_TOOLBAR_CHAINS = 3;
@@ -60,15 +58,14 @@ const MAX_TOOLBAR_CHAINS = 3;
 /** Lines up the questions with the sections around them. */
 const SECTION_ROW = "sm:grid-cols-1 sm:gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-6";
 
-const TIMES = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
-
-/** /new's note for one chain; the names when several are on. */
-function chainsNote(names: string[], pendingOther: boolean) {
-  if (names.length < 2) return chainNote({ name: names[0], other: pendingOther });
-  return `Tests run on ${names.slice(0, -1).join(", ")} and ${names.at(-1)}. What a test signs is sent there.`;
+/** Where the tests run, or why that isn't known yet. */
+function chainsNote(names: string[], adding: boolean, unseen: boolean) {
+  if (names.length) return `Tests run on ${names.join(", ").replace(/, ([^,]*)$/, " and $1")}. What a test signs is sent there.`;
+  if (adding) return "Paste the RPC your app uses and we'll work out the chain.";
+  return unseen ? "We couldn't see which chains your app uses, so tests start on Ethereum. If that's wrong, add your chain." : "We find the chains your app uses as we explore it.";
 }
 
-function OtherChainRow({ row, onChange, onRemove }: { row: OtherChain; onChange: (change: Partial<OtherChain>) => void; onRemove: () => void }) {
+function GivenChainRow({ row, onChange, onRemove }: { row: GivenChain; onChange: (change: Partial<GivenChain>) => void; onRemove: () => void }) {
   const check = useRpcCheck(row.rpcUrl, true);
   const found = check.status === "ok" ? check.chainId : undefined;
   useEffect(() => {
@@ -81,9 +78,9 @@ function OtherChainRow({ row, onChange, onRemove }: { row: OtherChain; onChange:
         <RpcField
           autoFocus={!row.rpcUrl}
           value={row.rpcUrl}
-          onChange={(rpcUrl) => onChange({ rpcUrl, chainId: undefined })}
+          onChange={(rpcUrl) => onChange({ rpcUrl, chainId: undefined, name: undefined })}
           check={check}
-          chain={row.chainId === undefined ? undefined : chainName(row.chainId)}
+          chain={row.chainId === undefined ? undefined : (row.name ?? chainName(row.chainId))}
           invalid={check.status === "bad"}
           className="flex-1"
         />
@@ -110,10 +107,8 @@ function testWithNote(uses: number, total: number): string {
 /** One form, one Save, sections in the order people need them. */
 export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { appId: string; defaults: SettingsDefaults; frame: string | null; seen: string; readOnly?: boolean }) {
   const [state, act, pending] = useActionState<ActionResult, FormData>(saveSettingsAction, undefined);
-  const [chains, setChains] = useState(d.chains);
-  const [others, setOthers] = useState(() => d.otherChains.map((row, key) => ({ ...row, key })));
-  const nextKey = useRef(d.otherChains.length);
-  const [wallet, setWallet] = useState(d.wallet);
+  const [given, setGiven] = useState(() => d.chains.map((row, key) => ({ ...row, key })));
+  const nextKey = useRef(d.chains.length);
   const [also, setAlso] = useState<ReadonlySet<TestWithId>>(() => new Set(d.testWith));
   // Unticking a wallet deletes its copies once saved: said before Save, not after.
   const dropping = d.testWith.filter((w) => !also.has(w) && d.copies[w]);
@@ -125,7 +120,7 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
 
   // Typing marks the form as edited; the rest is compared, since buttons change it without a change event.
   const [edited, setEdited] = useState(false);
-  const snapshot = JSON.stringify([chains, others.map((o) => o.rpcUrl), wallet, [...also].sort(), hints.text, hints.funding]);
+  const snapshot = JSON.stringify([given.map((c) => c.rpcUrl), [...also].sort(), hints.text, hints.funding]);
   const [savedSnapshot, setSavedSnapshot] = useState(snapshot);
   const dirty = edited || snapshot !== savedSnapshot;
   const [saved, setSaved] = useState(false);
@@ -141,10 +136,12 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state]);
 
-  const pickedIds = [...new Set([...CHAINS.filter((c) => chains.includes(c.id)).map((c) => c.id), ...others.flatMap((o) => (o.chainId === undefined ? [] : [o.chainId]))])];
-  // What a new account is sent is on one of the app's chains, or on any we list while the chain is detected.
-  const fundChains = pickedIds.length ? pickedIds.map((id) => ({ id, name: chainName(id) })) : CHAINS;
-  const detect = chains.length === 0 && others.length === 0;
+  const givenIds = [...new Set(given.flatMap((c) => (c.chainId === undefined ? [] : [c.chainId])))];
+  // A chain found that the owner gave an RPC for is shown once, with that RPC.
+  const found = d.found.filter((c) => !givenIds.includes(c.id));
+  const chains = [...givenIds.map((id) => ({ id, name: d.found.find((c) => c.id === id)?.name ?? given.find((c) => c.chainId === id)?.name ?? chainName(id) })), ...found];
+  // What a new account is sent can be on any chain we know: the app's come first.
+  const fundChains = [...chains, ...CHAINS.filter((c) => !chains.some((own) => own.id === c.id))];
 
   // Not action={act}: React resets a form after its action runs, and on an error that throws away what was typed.
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -152,8 +149,6 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
     const data = new FormData(event.currentTarget);
     startTransition(() => act(data));
   }
-
-  const toggle = <T,>(list: T[], item: T, on: boolean) => (on ? [...list, item] : list.filter((other) => other !== item));
 
   return (
     <form onSubmit={submit} onChange={() => setEdited(true)} aria-busy={pending} className="flex flex-col">
@@ -176,24 +171,6 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
                 <InputGroupInput name="url" defaultValue={d.url} required autoComplete="url" inputMode="url" spellCheck={false} placeholder="app.example.com" />
               </InputGroup>
             </Field>
-            <fieldset id="wallets" className="flex scroll-mt-24 flex-col gap-3">
-              <legend className="mb-3 text-sm leading-none font-medium">Test with</legend>
-              <WalletChips also={also} onChange={setAlso} name="testWith" phones />
-              <p className="text-sm text-muted-foreground">{testWithNote(d.uses, d.total)}</p>
-              {oneByOne.map((w) => (
-                <p key={w} className="text-sm text-muted-foreground">
-                  {plural(d.copies[w]!, "test")} also {d.copies[w] === 1 ? "runs" : "run"} with {WALLET_NAME[w]}, copied one by one. Tick it to run every test that connects or signs with it too.
-                </p>
-              ))}
-              {looking.length > 0 && (
-                <p className="text-sm text-muted-foreground">Saving starts making {looking.map((w) => WALLET_NAME[w]).join(" and ")}&apos;s own tests, on a phone: a look over your app with it, then a test for each thing found.</p>
-              )}
-              {dropping.length > 0 && <p className="text-sm text-warn">Saving deletes {dropping.map((w) => `${WALLET_NAME[w]}'s ${plural(d.copies[w]!, "test")}`).join(" and ")} with their results.</p>}
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
-                <label htmlFor="listed-as">In your app&apos;s wallet list, the {WALLET_NAME[DEFAULT_WALLET]} goes by</label>
-                <ListedAsSelect id="listed-as" value={wallet} onChange={setWallet} compact />
-              </div>
-            </fieldset>
           </div>
 
           <div className="flex min-w-0 flex-col gap-2">
@@ -201,7 +178,7 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
               url={d.url}
               toolbar={
                 <>
-                  {pickedIds.slice(0, MAX_TOOLBAR_CHAINS).map((id) => (
+                  {chains.slice(0, MAX_TOOLBAR_CHAINS).map(({ id }) => (
                     <span key={id} className="flex animate-in duration-300 zoom-in-50">
                       <ChainIcon chain={{ id }} />
                     </span>
@@ -220,39 +197,48 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
           </div>
         </section>
 
-        <SettingsSection id="chains" title="Chains" hint="Where your tests run.">
-          <label className={cx(CHIP, "w-fit")}>
-            <input type="checkbox" checked={detect} onChange={() => (setChains([]), setOthers([]))} className="sr-only" />
-            <ScanSearch className="size-[18px]" />
-            Detect automatically
-          </label>
-          {CHAIN_GROUPS.map((group) => (
-            <div key={group.label} className="flex flex-col gap-2">
-              <p className="text-sm text-muted-foreground">{group.label}</p>
-              <div className="flex flex-wrap gap-2">
-                {group.chains.map((c) => (
-                  <label key={c.id} className={CHIP}>
-                    <input type="checkbox" name="chain" value={c.id} checked={chains.includes(c.id)} onChange={(event) => setChains(toggle(chains, c.id, event.target.checked))} className="sr-only" />
-                    <ChainIcon chain={c} />
-                    {c.name}
-                  </label>
-                ))}
-              </div>
-            </div>
+        <SettingsSection id="wallets" title="Test with" hint="The wallets your tests run with.">
+          <WalletChips also={also} onChange={setAlso} name="testWith" phones />
+          <p className="text-sm text-muted-foreground">{testWithNote(d.uses, d.total)}</p>
+          {oneByOne.map((w) => (
+            <p key={w} className="text-sm text-muted-foreground">
+              {plural(d.copies[w]!, "test")} also {d.copies[w] === 1 ? "runs" : "run"} with {WALLET_NAME[w]}, copied one by one. Tick it to run every test that connects or signs with it too.
+            </p>
           ))}
-          {others.map((row) => (
-            <OtherChainRow key={row.key} row={row} onChange={(change) => setOthers((rows) => rows.map((r) => (r.key === row.key ? { ...r, ...change } : r)))} onRemove={() => setOthers((rows) => rows.filter((r) => r.key !== row.key))} />
+          {looking.length > 0 && <p className="text-sm text-muted-foreground">Saving starts making {looking.map((w) => WALLET_NAME[w]).join(" and ")}&apos;s own tests, on a phone: a look over your app with it, then a test for each thing found.</p>}
+          {dropping.length > 0 && <p className="text-sm text-warn">Saving deletes {dropping.map((w) => `${WALLET_NAME[w]}'s ${plural(d.copies[w]!, "test")}`).join(" and ")} with their results.</p>}
+        </SettingsSection>
+
+        <SettingsSection id="chains" title="Chains" hint="Found as we explore your app. Add one we missed, or give the RPC to reach one through.">
+          {found.length > 0 && (
+            <ul aria-label="Chains found" className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+              {found.map((c) => (
+                <li key={c.id} className="flex items-center gap-2">
+                  <ChainIcon chain={c} />
+                  {c.name}
+                </li>
+              ))}
+            </ul>
+          )}
+          {given.map((row) => (
+            <GivenChainRow key={row.key} row={row} onChange={(change) => setGiven((rows) => rows.map((r) => (r.key === row.key ? { ...r, ...change } : r)))} onRemove={() => setGiven((rows) => rows.filter((r) => r.key !== row.key))} />
           ))}
-          <Button type="button" variant="ghost" size="sm" onClick={() => setOthers((rows) => [...rows, { key: nextKey.current++, rpcUrl: "" }])} className="-ml-2 self-start text-muted-foreground">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setGiven((rows) => [...rows, { key: nextKey.current++, rpcUrl: "" }])} className="-ml-2 self-start text-muted-foreground">
             <Plus />
-            Other chain
+            Add a chain by RPC
           </Button>
-          <FieldDescription>{chainsNote(pickedIds.map(chainName), others.length > 0)}</FieldDescription>
+          <FieldDescription>
+            {chainsNote(
+              chains.map((c) => c.name),
+              given.length > 0,
+              d.unseen,
+            )}
+          </FieldDescription>
         </SettingsSection>
 
         {/* The app page links here as #account. */}
         <SettingsSection id="account" title="Account" hint="Who the tests are, and what pays for them on the chain.">
-          <AccountField defaults={{ account: d.account, fund: d.fund }} chains={fundChains} chain={pickedIds[0]} saved={d.keyAddress} cleared={saves} onEdit={() => setEdited(true)} />
+          <AccountField defaults={{ account: d.account, fund: d.fund }} chains={fundChains} chain={chains[0]?.id} saved={d.keyAddress} cleared={saves} onEdit={() => setEdited(true)} />
         </SettingsSection>
 
         <section aria-labelledby="context" className="flex flex-col gap-7 border-t py-8">
@@ -274,28 +260,6 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
             </NativeSelect>
           </Field>
           <p className="text-sm text-muted-foreground">What a test approves is sent to the chain the app uses. Pick one of the others for tests that should only look, or for an app that makes an account of whoever signs in.</p>
-        </SettingsSection>
-
-        <SettingsSection id="schedule" title="Daily run" hint="Runs every test once a day and alerts the organization when one stops passing.">
-          <Field label="Time (UTC)">
-            <NativeSelect name="schedule" defaultValue={d.schedule}>
-              <NativeSelectOption value="">Off</NativeSelectOption>
-              {TIMES.map((t) => (
-                <NativeSelectOption key={t} value={t}>
-                  {t}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          {!d.verified && (
-            <p className="text-sm text-muted-foreground">
-              Needs the app&apos;s domain verified first, in{" "}
-              <Link href="/organization#domains" className="underline underline-offset-4 hover:text-foreground">
-                Organization settings
-              </Link>
-              .
-            </p>
-          )}
         </SettingsSection>
 
         {/* Remounted after a save, which clears the secret that was just stored. */}

@@ -170,8 +170,8 @@ the others. Making tests stays with the default wallet.
   - New app and Settings: "Test with", the DappDrill wallet and a chip per real wallet (`AppSettings.testWith`).
     Ticking one copies the tests that have to do with the wallet, and the make copies those it keeps later;
     unticking one deletes its copies, said before Save. Settings shows a wallet ticked whose tests were copied
-    one by one too. The brand the DappDrill wallet is listed as is one line under the chips, in Settings only.
-    Then the setup of each wallet that has its own.
+    one by one too, and the setup of each wallet that has its own. The brand the DappDrill wallet is listed
+    as is MetaMask, and no form asks for it (`AppSettings.wallets` keeps another one an app was saved with).
   - Runs: the wallet beside the name of a test that isn't the default's.
 - `packages/cli`: a test in the file may say `"wallet": "rabby"`; `--wallet` on `run` and `repair`.
 - `packages/engine/src/fake`: results carry the wallet, repairs answer in the new shape.

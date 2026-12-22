@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,11 @@ export function AuthForm({ mode, google, next, notice }: { mode: "login" | "sign
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const signup = mode === "signup";
-  const otherHref = `${signup ? "/login" : "/signup"}${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`;
+  // A program signing in for somebody (an MCP client) sent them here with its request in the query, signed. It is kept
+  // on the way to the other form, and the answer to signing in says where that request goes next.
+  const query = useSearchParams();
+  const connecting = query.has("sig");
+  const otherHref = `${signup ? "/login" : "/signup"}${connecting ? `?${query}` : next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`;
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -27,7 +32,8 @@ export function AuthForm({ mode, google, next, notice }: { mode: "login" | "sign
       setError(res.error.message ?? "That didn't work. Try again.");
       return;
     }
-    window.location.assign(next);
+    const sent = res.data as { redirect?: boolean; url?: string } | null;
+    window.location.assign(sent?.redirect && sent.url ? sent.url : next);
   }
 
   return (

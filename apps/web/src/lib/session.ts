@@ -63,16 +63,22 @@ export async function orgAccess(orgId: unknown, permission?: Permission) {
 
 export type App = typeof apps.$inferSelect;
 
-/** Loads an app the signed-in user can see (with their role in its organization), or 404s. */
-export const requireApp = cache(async (appId: string) => {
-  const user = await requireUser();
+/** An app this user can see, with their role in its organization. For where there is no cookie to read the user from (the MCP server). */
+export async function appFor(userId: string, appId: string): Promise<{ app: App; role: Role } | undefined> {
   const [row] = await db()
     .select({ app: apps, role: member.role })
     .from(apps)
-    .innerJoin(member, and(eq(member.organizationId, apps.organizationId), eq(member.userId, user.id)))
+    .innerJoin(member, and(eq(member.organizationId, apps.organizationId), eq(member.userId, userId)))
     .where(eq(apps.id, appId));
-  if (!row) notFound();
-  return { user, app: row.app, role: toRole(row.role) };
+  return row && { app: row.app, role: toRole(row.role) };
+}
+
+/** Loads an app the signed-in user can see (with their role in its organization), or 404s. */
+export const requireApp = cache(async (appId: string) => {
+  const user = await requireUser();
+  const mine = await appFor(user.id, appId);
+  if (!mine) notFound();
+  return { user, ...mine };
 });
 
 export async function orgApps(orgId: string): Promise<App[]> {

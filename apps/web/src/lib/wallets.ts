@@ -1,6 +1,6 @@
 import { WalletProfileId, type PhoneWalletId, type TestWithId, type WalletId } from "@dappdrill/core";
 
-/** The name our wallet goes by in a new app, until someone picks another. */
+/** The name our wallet goes by in an app's wallet list. */
 export const LISTED_FIRST: WalletProfileId = "metamask";
 
 /** The wallets one of these families of tests has no test with yet, in the order the forms list wallets. `has` is each family's wallets. */

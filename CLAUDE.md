@@ -79,6 +79,12 @@ stand and a run of its own, a group with something to look at first; with no gro
 Tests are moved between groups from the list, one or several at once, and a group is there for as long as a test
 names it. Nothing in a run reads it.
 
+Runs: a run's page is its report. Each result is set against the test's last pass or fail on the app's own URL
+(`packages/db/src/report.ts`: stopped passing, still failing, known bugs, passing again…), and the page, the emails and
+MCP's `get_run` all say it in those words. The daily run (`apps.scheduleTime`, UTC) is set from the app's header or its
+Settings, with who is emailed and when (`AppSettings.dailyEmail`: after every daily run, or only when a test stops
+passing); Slack, Telegram and email for the whole organization are its integrations, and hear only of what is new.
+
 Accounts: `DrillTarget.account` is `new` (fresh keys on every start, account A paid what `fund` lists from
 `fundedKey`, then the setup) or `kept` (`fundedKey` or the kept accounts are the user, the setup once, the suite's
 `reset` lines before each test). Apps that make a user of every wallet they see belong on a kept account.
@@ -89,7 +95,7 @@ that holds nothing). New accounts paid by a key are made from that key and an id
 
 Wallets: a test runs with the wallet its `wallet` names (`WalletId` in core): `builtin`, the DappDrill wallet, when it
 names none, or a brand (`metamask`, `rabby`, `coinbase`, `trust`), which is that brand's real extension. Tests are made
-with the DappDrill wallet, and the app's settings say which brand it is listed as in the app. To test with another
+with the DappDrill wallet, listed in the app as MetaMask (`AppSettings.wallets`, which no form asks for). To test with another
 wallet a test is copied (`addCopies` in db; `tests.wallet`, and `tests.variant_of` pointing at the original, one copy
 per wallet): the copy has its own steps, results and repairs, and shares its original's name and group. The wallets an
 app is tested with (`AppSettings.testWith`, ticked on New app and in Settings) get a copy of each test that has to do with
@@ -111,6 +117,16 @@ Organizations: apps, test wallets, domains and integrations belong to an organiz
 organization plugin; tables `organization`, `member`, `invitation`). Roles are owner / admin / member, and
 what each may do is in `apps/web/src/lib/permissions.ts`. Server actions check with `orgAccess(orgId, permission)`
 or `requireApp(appId)` from `apps/web/src/lib/session.ts`; forms send their `orgId` rather than trusting the cookie.
+
+MCP: the web app is an MCP server at `/api/mcp` (`apps/web/src/lib/mcp/`), so a coding agent can list apps and tests,
+run them, read a result line by line, and have a test made or repaired, as the user who connected it. It signs in
+through our own Better Auth as an OAuth server (`mcp`, `jwt` and `cimd` plugins in `apps/web/src/lib/auth.ts`, tables in
+`packages/db/src/schema/oauth.ts`, the question put to the user on `/consent`), and a token stands for that user in
+every organization they belong to. The tools call the same functions as the server actions (`lib/runs.ts`,
+`lib/make.ts`) and find every app through `appFor(userId, appId)`; none changes a setting, reads a key or deletes.
+A test it has made can be given what the form gives one: the wallets it is copied for and what its new account starts
+with, and an app's listing says how its tests start (`testedAs`: the account, what it is paid, the chains, the wallets).
+A run asked against another deploy goes only to the app's own host or one its organization has verified.
 
 ## Rules
 

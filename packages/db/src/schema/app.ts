@@ -45,6 +45,12 @@ export const integrations = pgTable(
 
 // ---------------------------------------------------------------- apps
 
+/** every: a report after each daily run. broke: only when a test stopped passing (or asked for a new dangerous signature). */
+export interface DailyEmail {
+  to: string[];
+  when: "every" | "broke";
+}
+
 export interface AppSettings {
   /** The first is the name the DappDrill wallet goes by in the app's wallet list (`DrillTarget.wallets`). */
   wallets: WalletProfileId[];
@@ -54,7 +60,7 @@ export interface AppSettings {
    * made with it. The DappDrill wallet, which tests are made with, isn't listed.
    */
   testWith?: TestWithId[];
-  /** Empty = auto-detect. */
+  /** Chains the owner gave an RPC for. They come before the ones the app was seen to use (`chainsOf`). */
   chains: ChainConfig[];
   /**
    * new: every test starts on accounts of its own. kept: every run uses the same account, put back before each
@@ -65,6 +71,8 @@ export interface AppSettings {
   fund?: DrillTarget["fund"];
   /** How to get funds for testing ("needs test USDC", "mint at 0x..."). Never a private key: this isn't encrypted. */
   funding?: string;
+  /** Who hears by email how the daily run went. Missing: nobody but whoever the organization's own alerts reach. */
+  dailyEmail?: DailyEmail;
   /** localStorage set on the app's origin before it loads (a test mode, a feature flag). */
   storage?: Record<string, string>;
   /** Requests answered with a fixed body (a version check, a backend the tests shouldn't depend on). */
@@ -74,6 +82,12 @@ export interface AppSettings {
 /** The account choice of an app, for one saved before there was a choice too. */
 export function accountOf(app: { settings: AppSettings; liveKeyEnc: string | null }): DrillTarget["account"] {
   return app.settings.account ?? (app.liveKeyEnc ? "kept" : "new");
+}
+
+/** The chains an app's tests run on: the ones the owner gave an RPC for, then the others the app was seen to use. */
+export function chainsOf(app: { settings: Pick<AppSettings, "chains">; chains: ChainConfig[] }): ChainConfig[] {
+  const named = app.settings.chains ?? [];
+  return [...named, ...app.chains.filter((c) => !named.some((n) => n.id === c.id))];
 }
 
 export const apps = pgTable(
@@ -97,7 +111,7 @@ export const apps = pgTable(
     accessHeaderNames: jsonb("access_header_names").$type<string[]>().notNull().default([]),
     /** What the app's tests share: the setup done once before them, the notes about the app, and what may be signed. */
     suite: jsonb("suite").$type<SuiteSettings>().notNull().default({ notes: [], signing: "allowed" }),
-    /** Chains the look saw the app use, for runs when none are configured. */
+    /** Chains the app was seen to use. */
     chains: jsonb("chains").$type<ChainConfig[]>().notNull().default([]),
     /** Daily run of every test, "HH:MM" UTC; null = off. */
     scheduleTime: text("schedule_time"),

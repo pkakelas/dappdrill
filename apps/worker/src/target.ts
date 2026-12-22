@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { DrillTarget, type Suite } from "@dappdrill/core";
-import { accountOf, decrypt, apps, suiteOf, testWallets, type Db, type TestRow } from "@dappdrill/db";
+import { accountOf, chainsOf, decrypt, apps, suiteOf, testWallets, type Db, type TestRow } from "@dappdrill/db";
 
 export type AppRow = typeof apps.$inferSelect;
 
@@ -14,8 +14,9 @@ export async function loadApp(db: Db, appId: string): Promise<AppRow> {
  * Everything the engine needs for this app: its URL and chains, the account choice, the key that holds
  * funds and what it sends each new account, the organization's test wallets and inbox.
  *
- * - "look": the configured chains (empty = detect), plus chains the app asked the wallet for last time.
- * - "tests": the configured chains with those, or the last look's chains when none are configured.
+ * - "look": the app's chains when the owner gave an RPC for any, or none, so they are detected again. The
+ *   chains the app asked the wallet for last time are added to what is detected.
+ * - "tests": the chains the owner gave an RPC for, and the others the app was seen to use.
  *
  * `url` is another deploy of the app to open instead of its own URL (a preview, staging). The owner's
  * access headers then go to that host alone: its domain may be one it shares with strangers.
@@ -23,11 +24,10 @@ export async function loadApp(db: Db, appId: string): Promise<AppRow> {
 export async function buildTarget(db: Db, app: AppRow, use: "look" | "tests", url?: string): Promise<DrillTarget> {
   const [wallets] = await db.select().from(testWallets).where(eq(testWallets.organizationId, app.organizationId));
   const { settings } = app;
-  const configured = settings.chains ?? [];
   const asked = app.chains.filter((c) => c.fromApp);
   return DrillTarget.parse({
     url: url ?? app.url,
-    chains: use === "look" ? configured : configured.length ? [...configured, ...asked.filter((a) => !configured.some((c) => c.id === a.id))] : app.chains,
+    chains: use === "look" && !settings.chains?.length ? [] : chainsOf(app),
     learnedChains: use === "look" ? asked : [],
     wallets: settings.wallets?.length ? settings.wallets : undefined,
     account: accountOf(app),
@@ -39,10 +39,7 @@ export async function buildTarget(db: Db, app: AppRow, use: "look" | "tests", ur
     headersTo: url ? "host" : "site",
     storage: settings.storage,
     responses: settings.responses,
-    inbox:
-      wallets?.inboxAddress && wallets.inboxPasswordEnc
-        ? { address: wallets.inboxAddress, password: decrypt(wallets.inboxPasswordEnc) }
-        : undefined,
+    inbox: wallets?.inboxAddress && wallets.inboxPasswordEnc ? { address: wallets.inboxAddress, password: decrypt(wallets.inboxPasswordEnc) } : undefined,
   });
 }
 

@@ -8,6 +8,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { checkDomain, HOST_RE } from "@/lib/domains";
+import { Emails } from "@/lib/emails";
 import { orgAccess } from "@/lib/session";
 
 const Id = z.string().min(1).max(100);
@@ -42,7 +43,10 @@ export async function createInboxAction(_prev: ActionResult, form: FormData): Pr
       signal: AbortSignal.timeout(10_000),
     });
     if (!created.ok) return { error: `The inbox service said no (${created.status}). Try again in a minute.` };
-    await db().update(testWallets).set({ inboxAddress: address, inboxPasswordEnc: encrypt(password) }).where(eq(testWallets.organizationId, a.org.id));
+    await db()
+      .update(testWallets)
+      .set({ inboxAddress: address, inboxPasswordEnc: encrypt(password) })
+      .where(eq(testWallets.organizationId, a.org.id));
   } catch {
     return { error: "Couldn't reach the inbox service. Try again in a minute." };
   }
@@ -62,23 +66,33 @@ export async function removeInboxAction(orgId: string): Promise<{ error?: string
 export async function addDomainAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
   const a = await access(form);
   if ("error" in a) return a;
-  let host = String(form.get("host") ?? "").trim().toLowerCase();
+  let host = String(form.get("host") ?? "")
+    .trim()
+    .toLowerCase();
   try {
     if (host.includes("/")) host = new URL(host.includes("://") ? host : `https://${host}`).hostname;
   } catch {
     // validated below
   }
   if (!HOST_RE.test(host)) return { error: "Enter a hostname, like app.example.com." };
-  const [existing] = await db().select({ id: domains.id }).from(domains).where(and(eq(domains.organizationId, a.org.id), eq(domains.host, host)));
+  const [existing] = await db()
+    .select({ id: domains.id })
+    .from(domains)
+    .where(and(eq(domains.organizationId, a.org.id), eq(domains.host, host)));
   if (existing) return { error: `${host} is already on the list.` };
-  await db().insert(domains).values({ id: newId("dom"), organizationId: a.org.id, host, token: randomBytes(12).toString("hex") });
+  await db()
+    .insert(domains)
+    .values({ id: newId("dom"), organizationId: a.org.id, host, token: randomBytes(12).toString("hex") });
   return done(`Added ${host}. Publish its token, then press Verify.`);
 }
 
 async function orgDomain(orgId: unknown, domainId: unknown) {
   const a = await orgAccess(orgId, "org.manage");
   if ("error" in a) return undefined;
-  const [row] = await db().select().from(domains).where(and(eq(domains.id, Id.parse(domainId)), eq(domains.organizationId, a.org.id)));
+  const [row] = await db()
+    .select()
+    .from(domains)
+    .where(and(eq(domains.id, Id.parse(domainId)), eq(domains.organizationId, a.org.id)));
   return row;
 }
 
@@ -103,17 +117,15 @@ export async function removeDomainAction(orgId: string, domainId: string): Promi
 // email config.to (comma-separated).
 
 const Kind = z.enum(["slack", "telegram", "email"]);
-const emails = z
-  .string()
-  .trim()
-  .transform((s) => s.split(/[\s,]+/).filter(Boolean))
-  .pipe(z.array(z.string().email("One of those isn't an email address.")).min(1, "Add at least one email address.").max(20));
 
 export async function saveIntegrationAction(_prev: ActionResult, form: FormData): Promise<ActionResult> {
   const a = await access(form);
   if ("error" in a) return a;
   const kind = Kind.parse(form.get("kind"));
-  const [existing] = await db().select().from(integrations).where(and(eq(integrations.organizationId, a.org.id), eq(integrations.kind, kind)));
+  const [existing] = await db()
+    .select()
+    .from(integrations)
+    .where(and(eq(integrations.organizationId, a.org.id), eq(integrations.kind, kind)));
   const secretIn = String(form.get("secret") ?? "").trim();
   let config: Record<string, string> = {};
   let secret: string | null | undefined; // undefined = keep the stored one
@@ -134,7 +146,7 @@ export async function saveIntegrationAction(_prev: ActionResult, form: FormData)
     if (!/^-?\d+$|^@\w+$/.test(chatId)) return { error: "Chat id is a number like -1001234567890, or @channelname." };
     config = { chatId };
   } else {
-    const parsed = emails.safeParse(String(form.get("to") ?? ""));
+    const parsed = Emails.safeParse(String(form.get("to") ?? ""));
     if (!parsed.success) return { error: parsed.error.issues[0]?.message };
     config = { to: parsed.data.join(", ") };
     secret = null;
@@ -142,7 +154,10 @@ export async function saveIntegrationAction(_prev: ActionResult, form: FormData)
 
   const values = { config, enabled: true, ...(secret !== undefined ? { secretEnc: secret ? encrypt(secret) : null } : {}) };
   if (existing) await db().update(integrations).set(values).where(eq(integrations.id, existing.id));
-  else await db().insert(integrations).values({ id: newId("int"), organizationId: a.org.id, kind, ...values });
+  else
+    await db()
+      .insert(integrations)
+      .values({ id: newId("int"), organizationId: a.org.id, kind, ...values });
   return done("Saved.");
 }
 
@@ -160,7 +175,9 @@ export async function setIntegrationEnabledAction(form: FormData): Promise<void>
 export async function removeIntegrationAction(orgId: string, kind: string): Promise<{ error?: string }> {
   const a = await orgAccess(orgId, "org.manage");
   if ("error" in a) return a;
-  await db().delete(integrations).where(and(eq(integrations.organizationId, a.org.id), eq(integrations.kind, Kind.parse(kind))));
+  await db()
+    .delete(integrations)
+    .where(and(eq(integrations.organizationId, a.org.id), eq(integrations.kind, Kind.parse(kind))));
   revalidatePath("/organization");
   return {};
 }

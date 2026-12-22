@@ -1,4 +1,4 @@
-import { DEFAULT_WALLET, formatFixedResponse, usesWallet, WALLET_NAME, WalletId } from "@dappdrill/core";
+import { chainName, DEFAULT_WALLET, formatFixedResponse, usesWallet, WALLET_NAME, WalletId } from "@dappdrill/core";
 import { accountOf, appTests, db, isMake, isOriginal, makes, rowWallet } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import { X } from "lucide-react";
@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { deleteAppAction, removeNoteAction } from "@/actions/apps";
 import { ConfirmButton } from "@/components/confirm-button";
+import { DailyRunForm } from "@/components/daily-run";
 import { SettingsForm } from "@/components/settings-form";
 import { ShowAll } from "@/components/show-all";
 import { SubmitButton } from "@/components/submit-button";
@@ -14,12 +15,9 @@ import { SetupEditor } from "@/components/tests/lines-editor";
 import { PageHeader, SettingsSection } from "@/components/ui";
 import { buttonVariants } from "@/components/ui/button";
 import { artifactUrl } from "@/lib/artifacts";
-import { CHAINS } from "@/lib/chains";
-import { isHostVerified } from "@/lib/domains";
 import { timeAgo } from "@/lib/format";
 import { ownerHints } from "@/lib/hints";
 import { isCode } from "@/lib/lines";
-import { LISTED_FIRST } from "@/lib/wallets";
 import { can } from "@/lib/permissions";
 import { requireApp } from "@/lib/session";
 
@@ -27,10 +25,9 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage({ params }: { params: Promise<{ appId: string }> }) {
   const { appId } = await params;
-  const { app, role } = await requireApp(appId);
+  const { app, user, role } = await requireApp(appId);
   const manage = can(role, "apps.manage");
-  const [verified, [seen], rows] = await Promise.all([
-    isHostVerified(app.organizationId, app.host),
+  const [[seen], rows] = await Promise.all([
     db()
       .select({ id: makes.id, status: makes.status, state: makes.state, finishedAt: makes.finishedAt, createdAt: makes.createdAt })
       .from(makes)
@@ -48,11 +45,9 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
   const others = WalletId.options.filter((w) => w !== DEFAULT_WALLET && (rows.some((t) => rowWallet(t) === w) || app.suite.wallets?.[w]?.setup || app.suite.wallets?.[w]?.reset));
   // What the look and the maker wrote down about the app. The owner's own answers are in the form above.
   const learned = app.suite.notes.filter((n) => n.from !== "owner");
-  // A chain we know has a chip. Any other shows with its RPC URL.
   // The tests as they were made, and how many run with each other wallet.
   const originals = rows.filter(isOriginal);
   const copies = Object.fromEntries(WalletId.options.map((w) => [w, rows.filter((t) => rowWallet(t) === w).length]));
-  const otherChains = app.settings.chains.filter((c) => !CHAINS.some((k) => k.id === c.id && k.rpcUrl === c.rpcUrl));
 
   return (
     <div className="page flex flex-col">
@@ -67,9 +62,10 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
           hints: ownerHints(app.suite.notes),
           funding: app.settings.funding ?? "",
           signing: app.suite.signing,
-          chains: app.settings.chains.filter((c) => !otherChains.includes(c)).map((c) => c.id),
-          otherChains: otherChains.map((c) => ({ rpcUrl: c.rpcUrl, chainId: c.id })),
-          wallet: app.settings.wallets[0] ?? LISTED_FIRST,
+          chains: app.settings.chains.map((c) => ({ rpcUrl: c.rpcUrl, chainId: c.id, name: c.name })),
+          // Exploring keeps a chain given by its RPC with the app's own: it is listed once, and goes when its RPC is taken out.
+          found: app.chains.filter((c) => !c.fallback && !app.settings.chains.some((n) => n.rpcUrl === c.rpcUrl)).map((c) => ({ id: c.id, name: c.name ?? chainName(c.id) })),
+          unseen: app.chains.length > 0 && app.chains.every((c) => c.fallback),
           testWith: app.settings.testWith ?? [],
           copies,
           uses: originals.filter(usesWallet).length,
@@ -82,12 +78,14 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
             .map(([k, v]) => `${k}=${v}`)
             .join("\n"),
           responses: (app.settings.responses ?? []).map(formatFixedResponse).join("\n"),
-          schedule: app.scheduleTime ?? "",
-          verified,
         }}
         frame={frame}
         seen={!seen ? "Not opened yet" : making ? "Generating tests now" : `Last opened ${timeAgo(seen.finishedAt ?? seen.createdAt)}`}
       />
+
+      <SettingsSection id="schedule" title="Daily run" hint={app.scheduleTime ? "Every test runs once a day by itself." : "Off. Turned on, every test runs once a day by itself."}>
+        <DailyRunForm key={app.scheduleTime ?? "off"} appId={app.id} time={app.scheduleTime} email={app.settings.dailyEmail} me={user.email} readOnly={!manage} />
+      </SettingsSection>
 
       {/* The app page links here as #setup. */}
       {/* Once tests run with other wallets too, each setup says which wallet it is for. */}

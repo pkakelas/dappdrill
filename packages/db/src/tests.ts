@@ -362,20 +362,23 @@ export async function queueRuns(db: Db, appId: string, testIds: string[], trigge
 }
 
 /**
- * Stops the app's runs, or those of the given tests. A batch shares one start, so the worker stops the whole batch
- * a stopped test is in. A queued test may be in a batch the worker has taken already and hasn't come to yet, so it
- * gets the flag as well: the worker goes by that alone.
+ * Stops the app's runs: all of them, those of the given tests, or one run (a batch). A batch shares one start, so the
+ * worker stops the whole batch a stopped test is in. A queued test may be in a batch the worker has taken already and
+ * hasn't come to yet, so it gets the flag as well: the worker goes by that alone. Returns how many were queued or running.
  */
-export async function stopRuns(db: Conn, appId: string, testIds?: string[]): Promise<void> {
-  const scope = and(eq(testRuns.appId, appId), testIds ? inArray(testRuns.testId, testIds) : undefined);
-  await db
+export async function stopRuns(db: Conn, appId: string, only: { testIds?: string[]; batchId?: string } = {}): Promise<number> {
+  const scope = and(eq(testRuns.appId, appId), only.testIds ? inArray(testRuns.testId, only.testIds) : undefined, only.batchId ? eq(testRuns.batchId, only.batchId) : undefined);
+  const queued = await db
     .update(testRuns)
     .set({ status: "stopped", stopRequested: true, finishedAt: new Date() })
-    .where(and(scope, eq(testRuns.status, "queued")));
-  await db
+    .where(and(scope, eq(testRuns.status, "queued")))
+    .returning({ id: testRuns.id });
+  const running = await db
     .update(testRuns)
     .set({ stopRequested: true })
-    .where(and(scope, eq(testRuns.status, "running")));
+    .where(and(scope, eq(testRuns.status, "running")))
+    .returning({ id: testRuns.id });
+  return queued.length + running.length;
 }
 
 /** What a repair is asked for: the tests to write again, and the tests to run once it is done. */

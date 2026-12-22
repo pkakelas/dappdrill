@@ -1,7 +1,6 @@
 "use server";
 
 import {
-  KNOWN_CHAINS,
   newId,
   parseFixedResponse,
   parseStorageEntry,
@@ -28,6 +27,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { hostOf } from "@/lib/domains";
+import { Emails } from "@/lib/emails";
 import { NO_PAYER, readFund } from "@/lib/funds";
 import { withOwnerHints } from "@/lib/hints";
 import { startLook, startMake } from "@/lib/make";
@@ -126,8 +126,6 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   if (!url.success) return { error: url.error.issues[0]?.message };
   const refused = await refusalFor(url.data);
   if (refused) return { error: refused };
-  const wallet = WalletProfileId.safeParse(form.get("wallet") ?? LISTED_FIRST);
-  if (!wallet.success) return { error: "Choose the name our wallet goes by in your app." };
   const testWith = readTestWith(form);
   const hints = String(form.get("hints") ?? "")
     .trim()
@@ -151,8 +149,6 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   const funds = funding ? { funding } : {};
   // On an app that exists, the form's untouched choice (a new account, nothing sent) doesn't replace the saved one.
   const chosen = !existing || key || account.account === "kept" || account.fund.length > 0 ? account : {};
-  // The form's untouched wallet doesn't replace the saved one either.
-  const primary = !existing || wallet.data !== LISTED_FIRST ? { wallets: [wallet.data] } : {};
 
   let appId = existing?.id;
   if (!existing) {
@@ -166,15 +162,15 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
         name: nameFromHost(host),
         url: url.data,
         host,
-        // No chains are asked for: the ones the app uses are found as it is explored, and Settings can name them.
+        // No chains are asked for: the ones the app uses are found as it is explored, and Settings can give an RPC for any.
         // The wallets ticked are set below, where a wallet on a phone gets a start of its own and a look.
-        settings: { wallets: [wallet.data], chains: [], ...chosen, ...funds },
+        settings: { wallets: [LISTED_FIRST], chains: [], ...chosen, ...funds },
         // Every test starts as a user whose wallet is connected; what the owner answered is the app's first notes.
         suite: { setup: CONNECTED, notes: withOwnerHints([], hints), signing: "allowed" },
         ...key,
       });
-  } else if (can(a.role, "apps.manage") && ("wallets" in primary || hints || funding || key || "account" in chosen)) {
-    const settings = { ...existing.settings, ...primary, ...chosen, ...funds };
+  } else if (can(a.role, "apps.manage") && (hints || funding || key || "account" in chosen)) {
+    const settings = { ...existing.settings, ...chosen, ...funds };
     // The suite is changed as the row holds it now: a make may be writing notes to it.
     await updateApp(db(), existing.id, (now) => ({ settings, ...(hints ? { suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints) } } : {}), ...key }));
   }
@@ -226,14 +222,7 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   if ("error" in account) return account;
   if (account.fund.length > 0 && !keyIn && (removeKey || !app.liveKeyEnc)) return { error: NO_PAYER };
 
-  const known = form
-    .getAll("chain")
-    .map(Number)
-    .map((id) => KNOWN_CHAINS.find((c) => c.id === id))
-    .filter((c) => c !== undefined)
-    .map((c): ChainConfig => ({ id: c.id, name: c.name, rpcUrl: c.rpcUrl }));
-
-  const others: ChainConfig[] = [];
+  const given: ChainConfig[] = [];
   for (const input of form
     .getAll("rpcUrl")
     .map(String)
@@ -246,16 +235,14 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     const saved = app.settings.chains.find((c) => c.rpcUrl === rpc.data);
     const id = saved?.id ?? (await readChainId(rpc.data));
     if (id === undefined) return { error: `${NO_CHAIN} ${rpc.data}` };
-    others.push({ id, name: chainInfo(id)?.name ?? saved?.name, rpcUrl: rpc.data });
+    given.push({ id, name: chainInfo(id)?.name ?? saved?.name, rpcUrl: rpc.data });
   }
 
-  // One entry per chain, and an RPC the user gave beats ours.
-  const chains = [...new Map([...known, ...others].map((c) => [c.id, c])).values()];
+  const chains = [...new Map(given.map((c) => [c.id, c])).values()];
+  // An RPC taken out is also kept among the app's own chains once the app was explored with it: it goes from there too.
+  const dropped = app.settings.chains.filter((c) => !chains.some((k) => k.rpcUrl === c.rpcUrl)).map((c) => c.rpcUrl);
 
-  // Our wallet goes by one name in the app; another wallet is tested with copies of the tests.
-  const listed = WalletProfileId.safeParse(form.get("wallet"));
   const testWith = readTestWith(form);
-  if (!listed.success) return { error: "Choose the name our wallet goes by in your app." };
 
   const key = keyIn ? readKey(keyIn) : removeKey ? { liveKeyEnc: null, liveKeyAddress: null } : undefined;
   if (key && "error" in key) return key;
@@ -289,15 +276,11 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     responses.push(r);
   }
 
-  const schedule = String(form.get("schedule") ?? "");
-  if (schedule && !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) return { error: "Pick a time for the daily run." };
-
   const signing = Signing.safeParse(form.get("signing") ?? app.suite.signing);
   if (!signing.success) return { error: "Choose what the test wallet may sign." };
 
   const settings: AppSettings = {
     ...app.settings,
-    wallets: [listed.data],
     chains,
     ...account,
     funding: funding || undefined,
@@ -308,9 +291,10 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     name,
     url: url.data,
     host: hostOf(url.data),
-    settings: { ...settings, testWith: now.settings.testWith }, // changed by setTestWith below, which needs what it was
+    chains: now.chains.filter((c) => !dropped.includes(c.rpcUrl)),
+    // testWith is changed by setTestWith below, which needs what it was; the daily run is saved on its own.
+    settings: { ...settings, testWith: now.settings.testWith, dailyEmail: now.settings.dailyEmail },
     suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints), signing: signing.data },
-    scheduleTime: schedule || null,
     ...key,
     ...(headers ? { accessHeadersEnc: headers.enc, accessHeaderNames: headers.names } : {}),
   }));
@@ -322,6 +306,34 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   const removed = deleted ? ` ${plural(deleted, "test")} deleted.` : "";
   const making = started.length ? ` ${listNames(started)}'s own tests are being made on a phone.` : "";
   return { ok: `Saved.${copied}${removed}${making}` };
+}
+
+const DailyRun = z.object({
+  time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time for the daily run.")
+    .nullable(),
+  /** Empty when nobody is emailed. */
+  to: z.string().max(2000),
+  when: z.enum(["every", "broke"]),
+});
+
+/** When every test runs by itself and who is emailed how it went. Turning it off keeps who that was, for turning it on again. */
+export async function saveDailyRunAction(appId: string, input: z.input<typeof DailyRun>): Promise<{ error?: string; ok?: string }> {
+  const { role } = await requireApp(appId);
+  if (!can(role, "apps.manage")) return { error: denied("apps.manage") };
+  const daily = DailyRun.safeParse(input);
+  if (!daily.success) return { error: daily.error.issues[0]?.message };
+  const { time, to, when } = daily.data;
+  if (time === null) {
+    await updateApp(db(), appId, () => ({ scheduleTime: null }));
+  } else {
+    const list = to.trim() ? Emails.safeParse(to) : undefined;
+    if (list && !list.success) return { error: list.error.issues[0]?.message };
+    await updateApp(db(), appId, (now) => ({ scheduleTime: time, settings: { ...now.settings, dailyEmail: { to: list?.data ?? [], when } } }));
+  }
+  revalidatePath(`/apps/${appId}`, "layout");
+  return { ok: time ? "Saved." : "The daily run is off." };
 }
 
 /** "Rabby", "Rabby and Trust Wallet". */

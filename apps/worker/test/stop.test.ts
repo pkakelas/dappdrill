@@ -58,7 +58,7 @@ describe.skipIf(!db)("stopping a batch", () => {
 
   it("stops one still in its setup, with no test running yet", async () => {
     const batch = await queueRuns(db!, app, ids, "manual");
-    expect(await runs(batch!, () => stopRuns(db!, app))).toBe(true);
+    expect(await runs(batch!, async () => expect(await stopRuns(db!, app, { batchId: batch! })).toBe(3))).toBe(true);
     expect(await statuses()).toEqual(["stopped", "stopped", "stopped"]);
   });
 
@@ -68,7 +68,7 @@ describe.skipIf(!db)("stopping a batch", () => {
       progress.onStart(ids[0]!);
       progress.onTest(passed(ids[0]!));
       await expect.poll(async () => (await statuses())[0]).toBe("passed");
-      await stopRuns(db!, app, [ids[2]!]);
+      await stopRuns(db!, app, { testIds: [ids[2]!] });
     });
     expect(stopped).toBe(true);
     expect(await statuses()).toEqual(["passed", "stopped", "stopped"]);
@@ -76,7 +76,7 @@ describe.skipIf(!db)("stopping a batch", () => {
 
   it("runs the others when a test was stopped before the worker took the batch", async () => {
     const batch = await queueRuns(db!, app, ids, "manual");
-    await stopRuns(db!, app, [ids[1]!]);
+    await stopRuns(db!, app, { testIds: [ids[1]!] });
     const stopped = await runs(batch!, async (progress) => {
       for (const id of [ids[0]!, ids[2]!]) progress.onTest(passed(id));
     });

@@ -32,6 +32,7 @@ export function AppHeader({
   chainUnseen,
   account,
   lastRun,
+  daily,
   action,
 }: {
   appId: string;
@@ -44,6 +45,8 @@ export function AppHeader({
   account?: TestAccount;
   /** How long ago the latest run of any of its tests ended ("2 min ago"), once one has. */
   lastRun?: string;
+  /** When every test runs by itself, and the way to change that; once there are tests. */
+  daily?: ReactNode;
   action?: ReactNode;
 }) {
   const settings = (part: string) => `/apps/${appId}/settings#${part}`;
@@ -107,6 +110,7 @@ export function AppHeader({
             {lastRun}
           </Fact>
         )}
+        {daily && <Fact label="Daily run">{daily}</Fact>}
       </dl>
     </header>
   );

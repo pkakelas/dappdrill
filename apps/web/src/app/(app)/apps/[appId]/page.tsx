@@ -1,10 +1,11 @@
 import { chainInfo, chainName, DEFAULT_WALLET, formatUnitsPlain, WALLET_NAME, WalletId, type ChainConfig, usesWallet } from "@dappdrill/core";
-import { accountOf, appTests, db, latestRuns, makes, recentOutcomes, rowWallet, settledRuns } from "@dappdrill/db";
+import { accountOf, appTests, chainsOf, db, latestRuns, makes, recentOutcomes, rowWallet, settledRuns } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { makeTestsAction } from "@/actions/tests";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { DailyRunFact } from "@/components/daily-run";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { AddTest } from "@/components/tests/add-test";
@@ -93,9 +94,8 @@ export default async function AppPage({ params, searchParams }: { params: Promis
   const originals = tests.filter((t) => !t.variantOf).map((t) => ({ id: t.id, name: t.name, group: t.group ?? undefined, has: families.get(t.id)!, uses: usesWallet(t) }));
 
   // Runs spend what the app's own account holds, so the owner should see which it is and what is left on it.
-  // The chains a run starts with: the ones the owner named and those the app asked the wallet for, or all it was seen to use.
-  const { chains: named } = app.settings;
-  const used = (named.length ? [...named, ...app.chains.filter((c) => c.fromApp && !named.some((n) => n.id === c.id))] : app.chains).filter((c) => !c.fallback);
+  // The chains a run starts with.
+  const used = chainsOf(app).filter((c) => !c.fallback);
   // Explored, and the app asked for no chain: Ethereum was our own guess, so it isn't shown as the app's.
   const chainUnseen = used.length === 0 && app.chains.length > 0;
   const chain = used[0];
@@ -152,6 +152,7 @@ export default async function AppPage({ params, searchParams }: { params: Promis
           chainUnseen={chainUnseen}
           account={account}
           lastRun={lastRun && timeAgo(lastRun)}
+          daily={tests.length > 0 && <DailyRunFact appId={appId} time={app.scheduleTime} email={app.settings.dailyEmail} me={user.email} canEdit={manage} />}
           action={(tests.length > 0 || (make && !halted)) && <AppActions appId={appId} appUrl={app.url} tests={tests.length} families={originals} running={activeIds.length > 0} making={Boolean(making)} canMake={manage} />}
         />
 

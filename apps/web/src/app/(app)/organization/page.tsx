@@ -219,7 +219,7 @@ export default async function OrganizationPage() {
         )}
       </SettingsSection>
 
-      <SettingsSection id="domains" title="Domains" hint="Scheduled runs need a verified domain, so DappDrill only tests sites you own.">
+      <SettingsSection id="domains" title="Domains" hint="A coding agent connected over MCP may run your tests on these hosts too, not only on an app's own. Nothing else needs a verified domain.">
         {domainRows.length > 0 && (
           <List>
             {domainRows.map((d) => (
