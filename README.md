@@ -84,10 +84,17 @@ dappdrill make <url> --goal "A user deposits 100 USDC into the vault."   # add o
 dappdrill run                           # run .dappdrill/tests.json, with no model
 dappdrill run --url <url> --only deposit --junit junit.xml
 dappdrill repair                        # write again the lines a run couldn't do
+dappdrill export --to e2e               # the tests as a Playwright project: a spec per test, a step per line
 ```
 
 `make` writes the file after every test it keeps, so stopping it loses nothing. `make` and `repair`
 use a model; `run` never does.
+
+`export` writes a Playwright project that needs nothing of DappDrill's: one `.spec.ts` per test, each line a
+`test.step` named by its sentence, replayed by DappDrill's own runner (bundled into `dappdrill.mjs`, with the
+wallet and the signing review). `cd e2e && npm install && DAPPDRILL_KEY=<hex> npx playwright test`. A test that
+couldn't be verified is skipped and says why; a failure is run once more. It is one way: change the tests file,
+repair it, and export again (specs an earlier export wrote for tests that are gone are removed).
 
 The account the tests act as:
 

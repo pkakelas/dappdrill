@@ -82,7 +82,7 @@ export interface OpenSuite {
    */
   fresh(onLine?: RunOptions["onLine"], own?: Fund[]): Promise<Fresh>;
   /** fresh() with what the test starts with, then runTest. `more` is laid over the start's opts: a prove run passes `{ byModel: false }`. */
-  run(test: Test, more?: Partial<Pick<RunOptions, "onLine" | "byModel">>): Promise<TestResult>;
+  run(test: Test, more?: Partial<Pick<RunOptions, "onLine" | "byModel" | "wrap">>): Promise<TestResult>;
   /** A start taken with fresh() is done with: what its new account holds goes back to the key while the next one starts. run() does this itself. */
   finished(start: Fresh): void;
   /** Sends back what the new accounts still hold, then closes the chains. */
@@ -244,7 +244,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
         signal?.throwIfAborted();
       }
       if (start.why) return unstarted(test, start, Date.now() - t0);
-      const result = await runTest(framesOf(start.env, test.id), test, { ...start.opts, onLine: over.onLine, byModel: over.byModel ?? start.opts.byModel });
+      const result = await runTest(framesOf(start.env, test.id), test, { ...start.opts, onLine: over.onLine, wrap: over.wrap, byModel: over.byModel ?? start.opts.byModel });
       return { ...result, reset: start.reset ?? [] };
     } catch (e) {
       if (signal?.aborted) throw e;

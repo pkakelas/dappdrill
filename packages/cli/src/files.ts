@@ -1,28 +1,13 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { z } from "zod";
-import { ChainConfig, DrillTarget, Suite, WALLET_NAME, WalletId, chainInfo, parseFixedResponse, parseStorageEntry, type Note, type Test } from "@dappdrill/core";
+import { DrillTarget, TestsFile, WALLET_NAME, WalletId, chainInfo, parseFixedResponse, parseStorageEntry, type ChainConfig, type Note, type Suite, type Test } from "@dappdrill/core";
 
 export class UsageError extends Error {}
 
 /** Where the tests file is unless a command is told otherwise. */
 export const TESTS_FILE = ".dappdrill/tests.json";
 
-/**
- * The tests file `make` writes, `run` reads and `repair` writes again: commit it, run it in CI. It is
- * the app's suite (the setup, the notes, what may be signed, the tests) with where the app is and what
- * a run starts from. A test runs with the DappDrill wallet unless it says another ("wallet": "rabby"), and
- * `wallets` holds the setup and the reset of a wallet that gets into the app its own way.
- */
-export const TestsFile = Suite.extend({
-  url: z.string().url(),
-  /** The chains the app used when its tests were made. `run` uses these unless --chain says otherwise. */
-  chains: z.array(ChainConfig).default([]),
-  /** The account the tests were made on, and what each new account is sent. `run` and `repair` use these unless --account or --fund says otherwise. */
-  account: DrillTarget.shape.account,
-  fund: DrillTarget.shape.fund,
-});
-export type TestsFile = z.infer<typeof TestsFile>;
+export { TestsFile } from "@dappdrill/core";
 
 /** The suite in a tests file, as the engine takes it. */
 export function suiteOf(file: TestsFile): Suite {

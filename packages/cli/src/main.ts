@@ -1,6 +1,7 @@
 import { WALLET_NAME, WalletId } from "@dappdrill/core";
 import { Command, CommanderError } from "commander";
 import { TESTS_FILE, UsageError } from "./files.js";
+import { exportCommand } from "./commands/export.js";
 import { makeCommand } from "./commands/make.js";
 import { repairCommand } from "./commands/repair.js";
 import { runCommand } from "./commands/run.js";
@@ -66,6 +67,14 @@ targetOptions(
 )
   .addHelpText("after", "\nExits 0 when everything that needed repairing was repaired, 2 when a test was left as it is.")
   .action(action((file: string, flags) => repairCommand(file, flags)));
+
+program
+  .command("export")
+  .description("Write the tests as a Playwright project: a spec per test, each line a step named by its sentence, replayed by DappDrill's own runner. Run it with npx playwright test.")
+  .argument("[file]", "tests file", TESTS_FILE)
+  .option("--to <dir>", "the folder to write the project to", ".dappdrill/playwright")
+  .option("--only <text>", "only tests whose name contains this")
+  .action(action((file: string, flags) => exportCommand(file, flags)));
 
 try {
   await program.parseAsync();
