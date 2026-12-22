@@ -181,7 +181,11 @@ the others. Making tests stays with the default wallet.
 - A copy doesn't follow its original's edits (see above).
 - A real wallet answers as a user can: approve or refuse. Tests that need more stay with the default wallet.
 - A real wallet needs Chromium, and a browser of its own per test: slower, by the time the wallet takes
-  to be set up (about 20 s for MetaMask).
+  to be set up (about 20 s for MetaMask on a laptop, a minute on the server). On a new account the setup is one
+  test's alone, so that test goes on in the setup's browser, on a page of its own (`carryOn` in
+  browser/session.ts), and the wallet isn't closed, opened and unlocked again. One set-up wallet for every test
+  would save little more: unlocking it and importing the test's key takes most of that time, and tests would
+  share what the wallet remembers.
 - Tests are made with the default wallet only.
 - Phantom is left out: it has no custom EVM networks, so it can't be pointed at a test chain.
 

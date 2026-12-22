@@ -379,6 +379,39 @@ describe("session", () => {
     }
   }, 60_000);
 
+  it("carries on with a page, a console and a video of its own, and what the browser and the wallet held", async () => {
+    const session = await open([], { video: true, sink: () => {} });
+    const told: DrillEvent[] = [];
+    let closed: { video?: string; trace?: string };
+    try {
+      await connect(session);
+      await session.page.evaluate(() => {
+        localStorage.setItem("kept", "yes");
+        console.error("from the setup");
+        window.open("about:blank#beside");
+      });
+      const before = session.page;
+      await expect.poll(() => session.console.some((c) => c.text === "from the setup")).toBe(true);
+      const asked = session.wallet.requests().length;
+
+      await session.carryOn((e) => void told.push(e));
+      expect(before.isClosed()).toBe(true);
+      expect(session.context.pages()).toEqual([session.page]);
+      expect([session.console, session.rpc, session.lastClickedLabel()]).toEqual([[], [], undefined]);
+      expect(session.wallet.requests()).toHaveLength(asked);
+
+      await session.page.goto(fx.pageUrl());
+      expect(await session.page.evaluate(() => localStorage.getItem("kept"))).toBe("yes");
+      expect(await session.page.evaluate(() => (window as any).ethereum.request({ method: "eth_accounts" }))).toEqual([session.wallet.accounts.A]);
+      await session.page.evaluate(() => (window as any).ethereum.request({ method: "eth_requestAccounts" }));
+      expect(told.some((e) => e.type === "wallet-request")).toBe(true);
+    } finally {
+      closed = await session.close();
+    }
+    expect((await stat(path.join(artifactsDir, closed.video!))).size).toBeGreaterThan(0);
+    expect((await stat(path.join(artifactsDir, closed.trace!))).size).toBeGreaterThan(0);
+  }, 60_000);
+
   it("captures console/page errors, frames, and saves a trace + video on close", async () => {
     const session = await createSession(target(fx.pageUrl(["crash"])), chains, { artifactsDir, sink: (e) => void events.push(e), frameIntervalMs: 300 });
     await session.page.goto(fx.pageUrl(["crash"]));

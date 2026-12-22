@@ -1,6 +1,6 @@
 /** Opening a browser session in an engine call's environment. */
 import path from "node:path";
-import { newId, type Blocked, type DrillEvent } from "@dappdrill/core";
+import { newId, type Blocked, type DrillEvent, type DrillEventSink } from "@dappdrill/core";
 import { cloudflareTrace, detectBotCheck } from "../browser/access.js";
 import { createSession, type EngineSession, type SessionOptions } from "../runtime.js";
 import type { Env } from "./env.js";
@@ -20,13 +20,18 @@ export function openSession(env: Env, artifactsDir: string, extra: Partial<Sessi
     wallet: env.wallet,
     runId: newId("run"),
     log: debug,
-    sink: async (e: DrillEvent) => {
-      if (e.type === "frame") await env.sink({ ...e, path: path.join(artifactsDir, e.path) });
-      else if (e.type === "did" || (e.type === "log" && e.level !== "info")) await env.sink(e);
-    },
+    sink: sinkOf(env, artifactsDir),
     ...extra,
   });
 }
+
+/** What a session tells the caller's sink. */
+export const sinkOf =
+  (env: Env, artifactsDir: string): DrillEventSink =>
+  async (e: DrillEvent) => {
+    if (e.type === "frame") await env.sink({ ...e, path: path.join(artifactsDir, e.path) });
+    else if (e.type === "did" || (e.type === "log" && e.level !== "info")) await env.sink(e);
+  };
 
 /** Challenges often load a moment after the page; look twice before calling the page clean. */
 export async function landingBotCheck(session: EngineSession): Promise<Blocked | undefined> {

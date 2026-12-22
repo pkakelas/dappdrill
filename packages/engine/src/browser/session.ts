@@ -57,6 +57,12 @@ export interface EngineSession extends DrillSession {
   readonly traffic: Traffic;
   /** Every line of text the page showed, and when. */
   readonly said: Said;
+  /**
+   * A new page in the same browser for what comes next, with a video, a trace and a console of its own: a test
+   * goes on from its setup without the browser and its wallet being closed and opened again. What the browser
+   * holds (storage, the wallet's connection) is as it was left; what the old page alone held is gone.
+   */
+  carryOn(emit: DrillEventSink): Promise<void>;
 }
 
 const WalletState = z.object({ connected: z.boolean(), chainId: z.number().int() });
@@ -124,7 +130,7 @@ export async function createSession(target: DrillTarget, chains: ChainController
   };
   try {
     // No screenshots in the trace: the video has the pictures, and with them a trace held thousands of frames (over 200 MB, seconds to save).
-    if (opts.trace !== false) await context.tracing.start({ screenshots: opts.video === false, snapshots: true });
+    if (opts.trace !== false) await startTrace(context, opts);
 
     const session = new Session(id, target, chains, wallet, close, context, opts, dirs, log);
     await session.init();
@@ -135,13 +141,15 @@ export async function createSession(target: DrillTarget, chains: ChainController
   }
 }
 
+const startTrace = (context: BrowserContext, opts: SessionOptions) => context.tracing.start({ screenshots: opts.video === false, snapshots: true });
+
 class Session implements EngineSession {
   readonly console: ConsoleEntry[] = [];
   readonly rpc: RpcLogEntry[] = [];
   readonly traffic = new Traffic();
   readonly said = new Said();
   readonly artifactsDir: string;
-  readonly emit: DrillEventSink;
+  emit: DrillEventSink;
   page!: Page;
 
   private clicks = 0;
@@ -207,6 +215,30 @@ class Session implements EngineSession {
 
     const interval = this.opts.frameIntervalMs ?? 1500;
     if (interval > 0) this.frameTimer = setInterval(() => void this.captureFrame(), interval);
+  }
+
+  async carryOn(emit: DrillEventSink): Promise<void> {
+    await this.wallet.settled?.();
+    this.page = await this.context.newPage();
+    // The app's page, and any the app opened beside it. The wallet keeps its own.
+    const old = this.context.pages().filter((p) => p !== this.page && !this.wallet.owns(p));
+    for (const page of old) await page.close();
+    // Closing a page cancels what it still had open in the wallet.
+    await this.wallet.settled?.();
+    for (const page of old)
+      await page
+        .video()
+        ?.delete()
+        .catch((e) => this.log(`the video of a page before was left: ${(e as Error).message}`));
+    if (this.opts.trace !== false) {
+      await this.context.tracing.stop();
+      await startTrace(this.context, this.opts);
+    }
+    this.console.length = 0;
+    this.rpc.length = 0;
+    this.lastClicked = undefined;
+    this.emit = emit;
+    this.touch();
   }
 
   private watchPage(page: Page): void {

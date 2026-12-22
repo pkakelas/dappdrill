@@ -116,6 +116,8 @@ export interface OpenSuiteOptions {
   onLine?: RunOptions["onLine"];
   /** A model does what has no code yet. Only while making or repairing: a run never sets it. */
   byModel?: boolean;
+  /** The first start goes to run(), so its test may go on in the setup's own browser. A caller that takes it with fresh() needs it saved. */
+  toRun?: boolean;
   /** What the first start's new account is paid, when the first test to run says what it starts with. */
   fund?: Fund[];
   /** The wallet every session opens with, and whose setup and reset are done. The default wallet when left out. */
@@ -157,8 +159,12 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     returning.add(going);
     return going;
   };
+  /** With new accounts: the first start, until a caller that wants what it was paid has taken it. */
+  let waiting: Fresh | undefined;
   const close = async () => {
     try {
+      // A start nobody took may have left its browser open.
+      await waiting?.opts.session?.close().catch((e) => debug(`a browser nobody used didn't close: ${plain(e)}`));
       await Promise.all(returning);
       // Once more over every account: a transfer that arrived after its test ended, a start nobody took.
       if (seed) for (const accounts of made) await sendBack(env.chains, seed.fundedKey, accounts, paid, say);
@@ -177,9 +183,13 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     byModel: more.byModel,
   });
 
+  // A real extension takes longer to write its profile, start again and unlock than most tests take to run. On a new
+  // account the setup is one test's alone, so that test goes on in the setup's browser. The default wallet opens at
+  // once, and a phone keeps its wallet either way.
+  const goesOn = !kept && wallet !== DEFAULT_WALLET && !isPhone(wallet);
   let starts = 0;
-  /** A start from nothing on `on`: a new account is paid first, then the setup is done in a browser of its own. */
-  const begin = async (on: Env, fund: Fund[], onLine?: RunOptions["onLine"]): Promise<Fresh> => {
+  /** A start from nothing on `on`: a new account is paid first, then the setup is done in a browser of its own, left open for a test `toRun`. */
+  const begin = async (on: Env, fund: Fund[], onLine?: RunOptions["onLine"], toRun = false): Promise<Fresh> => {
     const n = ++starts;
     const opts = optsOn(on);
     if (!kept) {
@@ -201,9 +211,11 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
       ...opts,
       refuseApprove: suite.signing === "refused" ? refused : asked(on),
       saveTo: path.join(artifactsDir, n === 1 ? `setup-state${suffix}.json` : `setup-state${suffix}-${n}.json`),
+      leaveOpen: toRun && goesOn,
       onLine,
       as: n === 1 ? undefined : { id: `setup-${n}`, name: "Setup", goal: SETUP_GOAL },
     });
+    if (done.session) return { env: on, opts: { ...opts, session: done.session }, setup: done.steps };
     if (done.storageState) return { env: on, opts: { ...opts, storageState: done.storageState }, setup: done.steps };
     return { env: on, opts, setup: done.steps, why: `The setup didn't finish. ${done.why}`, stuck: done.stuck };
   };
@@ -211,21 +223,20 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
   const firstFund = fundsFor(env.target.fund, more.fund);
   let first: Fresh;
   try {
-    first = await begin(kept ? env : another(), firstFund, more.onLine);
+    first = await begin(kept ? env : another(), firstFund, more.onLine, more.toRun);
   } catch (e) {
     await close();
     // Nothing is returned to count what the setup spent, so it goes on the sink.
     await Promise.resolve(sink({ type: "cost", usd: env.costUsd() })).catch(() => {});
     throw e;
   }
-  /** With new accounts: the first start, until a caller that wants what it was paid has taken it. */
-  let waiting: Fresh | undefined = first;
+  waiting = first;
   let resets = 0;
 
-  const fresh: OpenSuite["fresh"] = async (onLine, own) => {
+  const next = async (onLine?: RunOptions["onLine"], own?: Fund[], toRun = false): Promise<Fresh> => {
     if (!kept) {
       const fund = fundsFor(env.target.fund, own);
-      if (!waiting || !sameFund(fund, firstFund)) return begin(another(), fund, onLine);
+      if (!waiting || !sameFund(fund, firstFund)) return begin(another(), fund, onLine, toRun);
       const taken = waiting;
       waiting = undefined;
       return taken;
@@ -254,7 +265,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     try {
       for (;;) {
         if (pays) holding.add(held);
-        start = await fresh(undefined, test.fund);
+        start = await next(undefined, test.fund, true);
         if (!start.unpaid) break;
         // The key couldn't pay it. With tests running beside this one, the key's money may be on their
         // accounts: once one of them has sent it back, this one starts again.
@@ -271,6 +282,8 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
       debug(`${test.name} broke on our side: ${plain(e)}`);
       if (!retry) return notRun(test, whyStopped(plain(e)), Date.now() - t0);
     } finally {
+      // Closed by the test already, unless it broke before it got to its browser.
+      await start?.opts.session?.close().catch((e) => debug(`the browser of ${test.name} didn't close: ${plain(e)}`));
       // The test is over, however it went: what its account holds goes back while the next one starts.
       const going = start && !kept ? giveBack(start.env.target.accounts!) : Promise.resolve();
       void going.finally(() => {
@@ -288,7 +301,7 @@ export async function openSuite(input: RunSuiteInput, sink: DrillEventSink = () 
     setup: first.setup,
     stuck: first.why,
     stuckAt: first.stuck,
-    fresh,
+    fresh: (onLine, own) => next(onLine, own),
     run: (test, over) => run(test, over),
     finished: (start) => {
       if (!kept) void giveBack(start.env.target.accounts!);
@@ -339,7 +352,7 @@ async function runTurn(input: RunSuiteInput, turn: WalletTurn, sink: DrillEventS
   if (turn.cannot) return { tests: list.map((test) => told(notRun(test, turn.cannot!))), costUsd: 0 };
   progress.onWallet?.(turn.wallet);
 
-  const open = await openSuite(input, sink, { wallet: turn.wallet, onLine: (i, r) => progress.onLine?.(undefined, i, r), fund: list[0]?.fund });
+  const open = await openSuite(input, sink, { wallet: turn.wallet, onLine: (i, r) => progress.onLine?.(undefined, i, r), fund: list[0]?.fund, toRun: true });
   const { env, setup } = open;
   try {
     const one = async (test: Test): Promise<TestResult> => {

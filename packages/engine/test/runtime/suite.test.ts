@@ -9,6 +9,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { createPublicClient, createWalletClient, http, parseEther, parseUnits, type Hex, type PublicClient } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { DrillTarget, LineResult, Suite, Test, type DrillEvent, type TestResult } from "@dappdrill/core";
+import type { EngineSession } from "../../src/browser/session.js";
 import { newAccounts, type Env } from "../../src/run/env.js";
 import { openSuite, runSuite } from "../../src/run/suite.js";
 import { runSetup, runTest } from "../../src/run/test.js";
@@ -507,6 +508,58 @@ describe("tests of several wallets", () => {
       { testId: "deposit", outcome: "passed", wallet: { id: "builtin" } },
     ]);
     expect(setupOrReset.mock.calls.map((c) => c[0].wallet)).toEqual(["builtin"]);
+  }, 30_000);
+});
+
+describe("a real wallet on new accounts", () => {
+  const closing = () => ({ carryOn: vi.fn(), close: vi.fn(async () => ({})) }) as unknown as EngineSession;
+  const mm = (id: string) => ({ ...test(id), wallet: "metamask" as const });
+  const opened: EngineSession[] = [];
+  beforeEach(() => {
+    opened.length = 0;
+    setupOrReset.mockImplementation(async (_env, lines, opts) => {
+      const steps = lines.steps.map(() => pass);
+      if (!opts.leaveOpen) return { steps, storageState: opts.saveTo };
+      const session = closing();
+      opened.push(session);
+      return { steps, session };
+    });
+  });
+
+  it("has each test, and a failed test again, go on in the browser of a setup of its own", async () => {
+    ran.mockImplementationOnce(async (_env, t) => result(t.id, { outcome: "failed", reason: "Not there." }));
+    const out = await runSuite({ target: target({ account: "new" }), suite: Suite.parse({ setup, tests: [mm("one"), mm("two")] }), artifactsDir, atOnce: 1 });
+    expect(out.tests.map((t) => [t.outcome, t.rerun])).toEqual([
+      ["passed", true],
+      ["passed", false],
+    ]);
+    expect(opened).toHaveLength(3);
+    expect(ran.mock.calls.map((c) => c[2].session)).toEqual(opened);
+    expect(ran.mock.calls.map((c) => c[2].storageState)).toEqual([undefined, undefined, undefined]);
+    expect(new Set(ran.mock.calls.map((c) => address(c[0]))).size).toBe(3);
+  }, 30_000);
+
+  it("saves the setup for whoever takes the start itself, for the default wallet, and on a kept account", async () => {
+    const open = await openSuite({ target: target({ account: "new" }), suite: Suite.parse({ setup }), artifactsDir }, () => {}, { wallet: "metamask" });
+    try {
+      expect((await open.fresh()).opts).toMatchObject({ storageState: path.join(artifactsDir, "setup-state-metamask.json") });
+    } finally {
+      await open.close();
+    }
+    await runSuite({ target: target({ account: "new" }), suite: Suite.parse({ setup, tests: [test("default")] }), artifactsDir });
+    await runSuite({ target: target({ account: "kept", accounts: ACCOUNTS }), suite: Suite.parse({ setup, tests: [mm("kept")] }), artifactsDir });
+    expect(opened).toEqual([]);
+    expect(ran.mock.calls.map((c) => !!c[2].storageState)).toEqual([true, true]);
+  }, 30_000);
+
+  it("closes the browser of a setup no test went on in", async () => {
+    const stop = new AbortController();
+    const going = runSuite({ target: target({ account: "new" }), suite: Suite.parse({ setup, tests: [mm("one")] }), artifactsDir, signal: stop.signal }, () => {}, { onLine: () => {}, onWallet: () => stop.abort() });
+    await expect(going).rejects.toThrow();
+    for (const session of opened) expect(session.close).toHaveBeenCalled();
+    const open = await openSuite({ target: target({ account: "new" }), suite: Suite.parse({ setup }), artifactsDir }, () => {}, { wallet: "metamask", toRun: true });
+    await open.close();
+    expect(opened.at(-1)!.close).toHaveBeenCalledTimes(1);
   }, 30_000);
 });
 

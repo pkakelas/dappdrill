@@ -9,7 +9,7 @@ import { settle } from "../agent/tools.js";
 import { saveState, type EngineSession } from "../browser/session.js";
 import { NO_FUNDS } from "../wallet/errors.js";
 import type { Env } from "./env.js";
-import { debug, EMPTY_PAGE, landingBotCheck, openSession, plain } from "./session.js";
+import { debug, EMPTY_PAGE, landingBotCheck, openSession, plain, sinkOf } from "./session.js";
 import { doAction } from "./action.js";
 import { checkByCode, readBefore, unreadBefore } from "./code-check.js";
 import { checkByModel } from "./llm-check.js";
@@ -20,6 +20,8 @@ export interface RunOptions {
   artifactsDir: string;
   /** Where the setup left the browser: its storage, and the wallet's connection to the site. */
   storageState?: string;
+  /** The setup's own browser, still open, to go on in instead of opening one from `storageState`. It is closed at the end. */
+  session?: EngineSession;
   /** What is known about the app, for whoever does an action. */
   notes?: string[];
   /** Why a wallet request must not be approved, when it mustn't. */
@@ -48,6 +50,8 @@ interface Walked {
   asked: NonNullable<TestResult["walletAsked"]>;
   video?: string;
   phone?: string;
+  /** Left open for what comes next, when `then` asked for that. */
+  session?: EngineSession;
 }
 
 /** What is gone through line by line: a test, the setup or the reset. */
@@ -70,13 +74,18 @@ const pageKept = async (session: EngineSession) => (await pageText(session.page)
 const skipped = (line: Action | Check): LineResult => LineResult.parse({ status: "skipped", by: line.by });
 const usd = (n: number) => Math.round(n * 10_000) / 10_000;
 
-/** Opens the start page and goes through the lines. `then` runs with the browser still open, when every line passed. */
-async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session: EngineSession) => Promise<void>): Promise<Walked> {
-  const session = await openSession(env, opts.artifactsDir, { storageState: opts.storageState });
+/** Opens the start page and goes through the lines. `then` runs with the browser still open, when every line passed, and may ask for it to be left open. */
+async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session: EngineSession) => Promise<"leave open" | void>): Promise<Walked> {
+  const session = opts.session ?? (await openSession(env, opts.artifactsDir, { storageState: opts.storageState }));
   const out: Walked = { steps: what.steps.map(skipped), cleanup: [], reviews: [], pageErrors: [], repairable: false, asked: [] };
   // The page may ask the wallet something as it opens, before any line: that counts too.
-  const asked = session.wallet.requests().length;
+  let asked = session.wallet.requests().length;
+  let leaveOpen = false;
   try {
+    if (opts.session) {
+      await session.carryOn(sinkOf(env, opts.artifactsDir));
+      asked = session.wallet.requests().length;
+    }
     await session.page.goto(urlOnApp(what.startPath, env.target.url), { waitUntil: "domcontentloaded" });
     const block = await landingBotCheck(session);
     if (block) return { ...out, blocked: block.reason };
@@ -168,7 +177,7 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
       }
     }
     if (threw !== undefined) throw threw;
-    if (!stopped) await then?.(session);
+    if (!stopped) leaveOpen = (await then?.(session)) === "leave open";
   } finally {
     out.pageErrors = session.console.filter((c) => c.level === "pageerror").map((c) => c.text.split("\n")[0]!);
     out.asked = [
@@ -179,9 +188,13 @@ async function walk(env: Env, what: Walkable, opts: RunOptions, then?: (session:
           .flatMap((r) => (r.kind === "other" ? [] : [r.kind])),
       ),
     ];
-    const closed = await session.close();
-    out.video = closed.video;
-    out.phone = closed.phone;
+    if (leaveOpen) {
+      out.session = session;
+    } else {
+      const closed = await session.close();
+      out.video = closed.video;
+      out.phone = closed.phone;
+    }
   }
   return out;
 }
@@ -235,19 +248,22 @@ export const SETUP_GOAL = "Start every test as a user who is already in.";
 /**
  * Does the setup, or the reset (`as` says which, for its lines' pictures and whoever does them), and saves
  * where it left the browser. `storageState` is set when every line was done. When a run with no model stopped
- * on a line a repair would do, `stuck.fix` is "repair".
+ * on a line a repair would do, `stuck.fix` is "repair". With `leaveOpen` nothing is saved: the browser itself is
+ * handed back in `session`, for the one test that goes on in it and closes it.
  */
 export async function runSetup(
   env: Env,
   setup: NonNullable<Suite["setup"]>,
-  opts: RunOptions & { saveTo: string; as?: { id: string; name: string; goal: string } },
-): Promise<{ steps: LineResult[]; storageState?: string; why?: string; stuck?: SetupStuck }> {
+  opts: RunOptions & { saveTo: string; leaveOpen?: boolean; as?: { id: string; name: string; goal: string } },
+): Promise<{ steps: LineResult[]; storageState?: string; session?: EngineSession; why?: string; stuck?: SetupStuck }> {
   const what: Walkable = { ...(opts.as ?? { id: "setup", name: "Setup", goal: SETUP_GOAL }), ...setup };
   let saved = false;
   const walked = await walk(env, what, opts, async (session) => {
+    if (opts.leaveOpen) return "leave open";
     await saveState(session, opts.saveTo);
     saved = true;
   });
+  if (walked.session) return { steps: walked.steps, session: walked.session };
   if (saved) return { steps: walked.steps, storageState: opts.saveTo };
   const at = walked.steps.findIndex((s) => s.status !== "pass");
   if (walked.blocked === EMPTY_PAGE) return { steps: walked.steps, why: EMPTY_PAGE, stuck: { reason: EMPTY_PAGE } };
