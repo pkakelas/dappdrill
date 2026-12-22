@@ -361,6 +361,23 @@ export async function queueRuns(db: Db, appId: string, testIds: string[], trigge
   return batchId;
 }
 
+/**
+ * Stops the app's runs, or those of the given tests. A batch shares one start, so the worker stops the whole batch
+ * a stopped test is in. A queued test may be in a batch the worker has taken already and hasn't come to yet, so it
+ * gets the flag as well: the worker goes by that alone.
+ */
+export async function stopRuns(db: Conn, appId: string, testIds?: string[]): Promise<void> {
+  const scope = and(eq(testRuns.appId, appId), testIds ? inArray(testRuns.testId, testIds) : undefined);
+  await db
+    .update(testRuns)
+    .set({ status: "stopped", stopRequested: true, finishedAt: new Date() })
+    .where(and(scope, eq(testRuns.status, "queued")));
+  await db
+    .update(testRuns)
+    .set({ stopRequested: true })
+    .where(and(scope, eq(testRuns.status, "running")));
+}
+
 /** What a repair is asked for: the tests to write again, and the tests to run once it is done. */
 export interface RepairAsk {
   testIds: string[];

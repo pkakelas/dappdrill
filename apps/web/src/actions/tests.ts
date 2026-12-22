@@ -1,7 +1,29 @@
 "use server";
 
 import { DEFAULT_WALLET, GoalDetail, sentence, Test, WalletId, WalletProfileId, type Action, type Check, type Fund } from "@dappdrill/core";
-import { accountOf, addCopies, addTest, appTests, db, makes, nameTests, queueRepair, queueRuns, repairAsk, rowWallet, settledRuns, takeOriginalSteps, testOf, testRuns, tests, touched, type apps, type RunStatus, type Trigger } from "@dappdrill/db";
+import {
+  accountOf,
+  addCopies,
+  addTest,
+  appTests,
+  db,
+  makes,
+  nameTests,
+  queueRepair,
+  queueRuns,
+  repairAsk,
+  rowWallet,
+  settledRuns,
+  stopRuns,
+  takeOriginalSteps,
+  testOf,
+  testRuns,
+  tests,
+  touched,
+  type apps,
+  type RunStatus,
+  type Trigger,
+} from "@dappdrill/db";
 import { refusalFor } from "@dappdrill/net";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -112,18 +134,10 @@ export async function rerunAction(appId: string, batchId: string): Promise<{ err
   redirect(`/apps/${appId}/runs/${started}`);
 }
 
-/** Stops the app's runs, or those of the given tests. A batch shares one browser setup, so the worker stops the whole batch a running test is in. */
+/** Stops the app's runs, or those of the given tests, with the batches they are in. */
 export async function stopRunsAction(appId: string, testIds?: string[]): Promise<void> {
   await requireApp(appId);
-  const scope = and(eq(testRuns.appId, appId), testIds ? inArray(testRuns.testId, testIds) : undefined);
-  await db()
-    .update(testRuns)
-    .set({ status: "stopped", finishedAt: new Date() })
-    .where(and(scope, eq(testRuns.status, "queued")));
-  await db()
-    .update(testRuns)
-    .set({ stopRequested: true })
-    .where(and(scope, eq(testRuns.status, "running")));
+  await stopRuns(db(), appId, testIds);
   refresh(appId);
 }
 

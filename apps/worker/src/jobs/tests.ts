@@ -53,8 +53,13 @@ async function runBatch(db: Db, engine: Engine, app: AppRow, runs: TestRunRow[],
   /** Progress on the way: the page shows it, and a run goes on without it. */
   const progress = (testId: string, patch: Partial<TestRunRow>) => void setRun(testId, patch).catch((e) => log.warn(`could not save a run's progress: ${errorMessage(e)}`));
 
-  // Stopping any of the batch's tests stops the batch: they share one setup.
-  const stop = stopSignal(async () => (await db.select({ id: testRuns.id }).from(testRuns).where(and(eq(testRuns.batchId, batchId), eq(testRuns.stopRequested, true))).limit(1)).length > 0, log);
+  // Stopping any of the tests taken here stops them all: they share one start. One stopped before the batch was taken
+  // isn't among them. With none of them left the app was deleted, and its flags with it.
+  const mine = runs.map((r) => r.id);
+  const stop = stopSignal(async () => {
+    const left = await db.select({ stop: testRuns.stopRequested }).from(testRuns).where(inArray(testRuns.id, mine));
+    return left.length === 0 || left.some((r) => r.stop);
+  }, log);
   const signal = AbortSignal.any([shutdown, stop.signal]);
 
   /** The tests running now: the lines of each so far, and its latest picture on its way to the page. */
