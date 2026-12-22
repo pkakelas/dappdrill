@@ -5,7 +5,7 @@
  */
 import "server-only";
 import { chainName, DEFAULT_WALLET, fundText, isCode, sentence, VERDICT_LABEL, type Action, type Check, type Fund, type LineResult, type TestResult } from "@dappdrill/core";
-import { accountOf, appTests, apps, db, latestRuns, makes, member, organization, rowWallet, settledRuns, testRuns, tests, type TestRow, type TestRunRow } from "@dappdrill/db";
+import { accountOf, appTests, apps, chainsOf, db, latestRuns, makes, member, organization, rowWallet, settledRuns, testRuns, tests, type TestRow, type TestRunRow } from "@dappdrill/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { readLabel, readTest, STATE_LABEL } from "@/components/tests/status";
 import { remoteArtifact } from "../artifact-store";
@@ -38,7 +38,7 @@ const fundOf = (f: Fund) => ({ chainId: f.chainId, token: f.token, amount: f.amo
  */
 function testedAs(app: App) {
   const account = accountOf(app);
-  const chains = (app.settings.chains.length ? app.settings.chains : app.chains).filter((c) => !c.fallback);
+  const chains = chainsOf(app).filter((c) => !c.fallback);
   return {
     /** new: every test starts on an account of its own. kept: all tests run as one account, put back before each. */
     account,

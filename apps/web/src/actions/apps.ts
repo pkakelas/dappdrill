@@ -1,6 +1,6 @@
 "use server";
 
-import { KNOWN_CHAINS, newId, parseFixedResponse, parseStorageEntry, CONNECTED, DEFAULT_WALLET, WALLET_NAME, WalletId, WalletProfileId, chainInfo, startOf, withStart, type Action, type ChainConfig, type FixedResponse } from "@dappdrill/core";
+import { newId, parseFixedResponse, parseStorageEntry, CONNECTED, DEFAULT_WALLET, WALLET_NAME, WalletId, WalletProfileId, chainInfo, startOf, withStart, type Action, type ChainConfig, type FixedResponse } from "@dappdrill/core";
 import { apps, db, encrypt, makes, setTestWith, testRuns, tests, updateApp, type AppSettings } from "@dappdrill/db";
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
@@ -101,8 +101,6 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   if ("error" in a) return a;
   const url = Url.safeParse(form.get("url"));
   if (!url.success) return { error: url.error.issues[0]?.message };
-  const wallet = WalletProfileId.safeParse(form.get("wallet") ?? LISTED_FIRST);
-  if (!wallet.success) return { error: "Choose the name our wallet goes by in your app." };
   const testWith = readTestWith(form);
   const hints = String(form.get("hints") ?? "")
     .trim()
@@ -126,8 +124,6 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
   const funds = funding ? { funding } : {};
   // On an app that exists, the form's untouched choice (a new account, nothing sent) doesn't replace the saved one.
   const chosen = !existing || key || account.account === "kept" || account.fund.length > 0 ? account : {};
-  // The form's untouched wallet doesn't replace the saved one either.
-  const primary = !existing || wallet.data !== LISTED_FIRST ? { wallets: [wallet.data] } : {};
 
   let appId = existing?.id;
   if (!existing) {
@@ -141,14 +137,14 @@ export async function createAppAction(_prev: ActionResult, form: FormData): Prom
         name: nameFromHost(host),
         url: url.data,
         host,
-        // No chains are asked for: the ones the app uses are found as it is explored, and Settings can name them.
-        settings: { wallets: [wallet.data], ...(testWith.length ? { testWith } : {}), chains: [], ...chosen, ...funds },
+        // No chains are asked for: the ones the app uses are found as it is explored, and Settings can give an RPC for any.
+        settings: { wallets: [LISTED_FIRST], ...(testWith.length ? { testWith } : {}), chains: [], ...chosen, ...funds },
         // Every test starts as a user whose wallet is connected; what the owner answered is the app's first notes.
         suite: { setup: CONNECTED, notes: withOwnerHints([], hints), signing: "allowed" },
         ...key,
       });
-  } else if (can(a.role, "apps.manage") && ("wallets" in primary || hints || funding || key || "account" in chosen)) {
-    const settings = { ...existing.settings, ...primary, ...chosen, ...funds };
+  } else if (can(a.role, "apps.manage") && (hints || funding || key || "account" in chosen)) {
+    const settings = { ...existing.settings, ...chosen, ...funds };
     // The suite is changed as the row holds it now: a make may be writing notes to it.
     await updateApp(db(), existing.id, (now) => ({ settings, ...(hints ? { suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints) } } : {}), ...key }));
   }
@@ -196,14 +192,7 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   if ("error" in account) return account;
   if (account.fund.length > 0 && !keyIn && (removeKey || !app.liveKeyEnc)) return { error: NO_PAYER };
 
-  const known = form
-    .getAll("chain")
-    .map(Number)
-    .map((id) => KNOWN_CHAINS.find((c) => c.id === id))
-    .filter((c) => c !== undefined)
-    .map((c): ChainConfig => ({ id: c.id, name: c.name, rpcUrl: c.rpcUrl }));
-
-  const others: ChainConfig[] = [];
+  const given: ChainConfig[] = [];
   for (const input of form
     .getAll("rpcUrl")
     .map(String)
@@ -214,16 +203,14 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     const saved = app.settings.chains.find((c) => c.rpcUrl === rpc.data);
     const id = saved?.id ?? (await readChainId(rpc.data));
     if (id === undefined) return { error: `${NO_CHAIN} ${rpc.data}` };
-    others.push({ id, name: chainInfo(id)?.name ?? saved?.name, rpcUrl: rpc.data });
+    given.push({ id, name: chainInfo(id)?.name ?? saved?.name, rpcUrl: rpc.data });
   }
 
-  // One entry per chain, and an RPC the user gave beats ours.
-  const chains = [...new Map([...known, ...others].map((c) => [c.id, c])).values()];
+  const chains = [...new Map(given.map((c) => [c.id, c])).values()];
+  // An RPC taken out is also kept among the app's own chains once the app was explored with it: it goes from there too.
+  const dropped = app.settings.chains.filter((c) => !chains.some((k) => k.rpcUrl === c.rpcUrl)).map((c) => c.rpcUrl);
 
-  // Our wallet goes by one name in the app; another wallet is tested with copies of the tests.
-  const listed = WalletProfileId.safeParse(form.get("wallet"));
   const testWith = readTestWith(form);
-  if (!listed.success) return { error: "Choose the name our wallet goes by in your app." };
 
   const key = keyIn ? readKey(keyIn) : removeKey ? { liveKeyEnc: null, liveKeyAddress: null } : undefined;
   if (key && "error" in key) return key;
@@ -265,7 +252,6 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
 
   const settings: AppSettings = {
     ...app.settings,
-    wallets: [listed.data],
     chains,
     ...account,
     funding: funding || undefined,
@@ -276,6 +262,7 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     name,
     url: url.data,
     host: hostOf(url.data),
+    chains: now.chains.filter((c) => !dropped.includes(c.rpcUrl)),
     settings: { ...settings, testWith: now.settings.testWith }, // changed by setTestWith below, which needs what it was
     suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints), signing: signing.data },
     scheduleTime: schedule || null,

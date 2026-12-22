@@ -1,5 +1,5 @@
 import { chainInfo, chainName, DEFAULT_WALLET, formatUnitsPlain, WALLET_NAME, WalletId, type ChainConfig, usesWallet } from "@dappdrill/core";
-import { accountOf, appTests, db, latestRuns, makes, recentOutcomes, rowWallet, settledRuns } from "@dappdrill/db";
+import { accountOf, appTests, chainsOf, db, latestRuns, makes, recentOutcomes, rowWallet, settledRuns } from "@dappdrill/db";
 import { and, desc, eq } from "drizzle-orm";
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -93,9 +93,8 @@ export default async function AppPage({ params, searchParams }: { params: Promis
   const originals = tests.filter((t) => !t.variantOf).map((t) => ({ id: t.id, name: t.name, group: t.group ?? undefined, has: families.get(t.id)!, uses: usesWallet(t) }));
 
   // Runs spend what the app's own account holds, so the owner should see which it is and what is left on it.
-  // The chains a run starts with: the ones the owner named and those the app asked the wallet for, or all it was seen to use.
-  const { chains: named } = app.settings;
-  const used = (named.length ? [...named, ...app.chains.filter((c) => c.fromApp && !named.some((n) => n.id === c.id))] : app.chains).filter((c) => !c.fallback);
+  // The chains a run starts with.
+  const used = chainsOf(app).filter((c) => !c.fallback);
   // Explored, and the app asked for no chain: Ethereum was our own guess, so it isn't shown as the app's.
   const chainUnseen = used.length === 0 && app.chains.length > 0;
   const chain = used[0];

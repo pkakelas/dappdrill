@@ -1,4 +1,4 @@
-import { WALLET_NAME, WalletProfileId, type ChainInfo, type WalletId } from "@dappdrill/core";
+import type { ChainInfo, WalletId } from "@dappdrill/core";
 import { Network } from "lucide-react";
 import { cx } from "@/components/ui";
 
@@ -17,9 +17,6 @@ const CHAIN_LOGOS: Record<number, string> = {
   421614: "arbitrum",
   11155420: "optimism",
 };
-
-/** The wallet brands a form offers, in the order it lists them. */
-export const WALLETS = WalletProfileId.options.map((id) => ({ id, name: WALLET_NAME[id] }));
 
 /** A logo is decoration: its name is written beside it. */
 export function WalletIcon({ wallet, className }: { wallet: WalletId; className?: string }) {
