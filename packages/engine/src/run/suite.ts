@@ -496,10 +496,15 @@ async function runTurn(input: RunSuiteInput, turn: WalletTurn, sink: DrillEventS
   }
 }
 
+/** A check given longer than this is about something slow, and is counted as taking all of it. */
+const SLOW_CHECK_S = 120;
+
 /** About how long a test takes, for the order they start in: what it took the last time, or else the time its code says to wait. */
 function takes(test: Test, last?: { durationMs: number }): number {
   if (last) return last.durationMs;
-  return test.steps.flatMap(recorded).reduce((ms, step) => ms + (step.kind === "wait" && step.until === "ms" ? (step.ms ?? 0) : 0), 0);
+  const slept = test.steps.flatMap(recorded).map((step) => (step.kind === "wait" && step.until === "ms" ? (step.ms ?? 0) : 0));
+  const looked = test.steps.map((line) => (line.type === "check" && line.by === "code" && (line.expect.wait ?? 0) > SLOW_CHECK_S ? line.expect.wait! * 1000 : 0));
+  return [...slept, ...looked].reduce((ms, more) => ms + more, 0);
 }
 
 /** The line a failed test failed at, when it was a line. */

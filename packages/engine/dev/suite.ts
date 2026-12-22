@@ -48,9 +48,9 @@ for (let n = 1; n <= Number(flags.runs ?? 1); n++) {
   console.log(`\nRun ${n}`);
   // The setup lines told are those of the wallet whose tests come next.
   let setup = suite.setup;
-  // What went back to the funding key, and what couldn't.
+  // What went back to the funding key, and what couldn't. What a server had us wait for.
   const sink = (e: DrillEvent) => {
-    if (e.type === "log" && (e.level !== "info" || e.message.startsWith("Sent back"))) console.log(`  ${e.message}`);
+    if (e.type === "log" && (e.level !== "info" || e.message.startsWith("Sent back") || e.message.includes("asked too often"))) console.log(`  ${e.message}`);
   };
   const result = await runSuite({ target, suite, artifactsDir: path.join(out, `run-${n}`), headless: !flags.headed, atOnce: flags["at-once"] ? Number(flags["at-once"]) : undefined }, sink, {
     onWallet: (wallet) => {

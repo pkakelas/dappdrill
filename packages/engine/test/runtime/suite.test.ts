@@ -449,9 +449,10 @@ describe("what makes a suite quicker", () => {
 
   it("starts the tests that take longest first, by the last run or by the time their code waits, and keeps the list's order in the result", async () => {
     const waits = Test.parse({ ...test("bridge"), steps: [{ type: "action", by: "code", do: "Wait for the bridge.", run: [{ kind: "wait", until: "ms", ms: 90_000 }] }] });
-    const out = await run([test("short"), waits, test("slow")], { last: { slow: { outcome: "passed", steps: [], durationMs: 120_000 } } });
-    expect(ran.mock.calls.map((c) => c[1].id)).toEqual(["slow", "bridge", "short"]);
-    expect(out.tests.map((t) => t.testId)).toEqual(["short", "bridge", "slow"]);
+    const looks = Test.parse({ ...test("final"), steps: [{ type: "check", by: "code", claim: "The bridge is done.", expect: { kind: "shows", text: "Completed", wait: 1_200 } }] });
+    const out = await run([test("short"), waits, test("slow"), looks], { last: { slow: { outcome: "passed", steps: [], durationMs: 120_000 } } });
+    expect(ran.mock.calls.map((c) => c[1].id)).toEqual(["final", "slow", "bridge", "short"]);
+    expect(out.tests.map((t) => t.testId)).toEqual(["short", "bridge", "slow", "final"]);
   }, 60_000);
 
   it("runs another test while one only waits, on new accounts and never on a kept one", async () => {
