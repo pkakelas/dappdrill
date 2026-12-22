@@ -76,6 +76,12 @@ stand and a run of its own, a group with something to look at first; with no gro
 Tests are moved between groups from the list, one or several at once, and a group is there for as long as a test
 names it. Nothing in a run reads it.
 
+Runs: a run's page is its report. Each result is set against the test's last pass or fail on the app's own URL
+(`packages/db/src/report.ts`: stopped passing, still failing, known bugs, passing again…), and the page, the emails and
+MCP's `get_run` all say it in those words. The daily run (`apps.scheduleTime`, UTC) is set from the app's header or its
+Settings, with who is emailed and when (`AppSettings.dailyEmail`: after every daily run, or only when a test stops
+passing); Slack, Telegram and email for the whole organization are its integrations, and hear only of what is new.
+
 Accounts: `DrillTarget.account` is `new` (fresh keys on every start, account A paid what `fund` lists from
 `fundedKey`, then the setup) or `kept` (`fundedKey` or the kept accounts are the user, the setup once, the suite's
 `reset` lines before each test). Apps that make a user of every wallet they see belong on a kept account.

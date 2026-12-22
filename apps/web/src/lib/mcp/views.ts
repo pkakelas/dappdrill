@@ -5,7 +5,29 @@
  */
 import "server-only";
 import { chainName, DEFAULT_WALLET, fundText, isCode, sentence, VERDICT_LABEL, type Action, type Check, type Fund, type LineResult, type TestResult } from "@dappdrill/core";
-import { accountOf, appTests, apps, chainsOf, db, latestRuns, makes, member, organization, rowWallet, settledRuns, testRuns, tests, type TestRow, type TestRunRow } from "@dappdrill/db";
+import {
+  accountOf,
+  appTests,
+  apps,
+  changeLabel,
+  changeOf,
+  chainsOf,
+  countChanges,
+  db,
+  headline,
+  latestRuns,
+  makes,
+  member,
+  organization,
+  outcomesBefore,
+  rowWallet,
+  settledRuns,
+  testRuns,
+  tests,
+  type Change,
+  type TestRow,
+  type TestRunRow,
+} from "@dappdrill/db";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { readLabel, readTest, STATE_LABEL } from "@/components/tests/status";
 import { remoteArtifact } from "../artifact-store";
@@ -135,16 +157,31 @@ export async function testView(t: TestRow) {
 
 /** The results of one run (a batch), oldest first, with each test's name. None when there is no such run of this app. */
 async function batchRows(batchId: string) {
-  return db().select({ run: testRuns, name: tests.name, wallet: tests.wallet }).from(testRuns).innerJoin(tests, eq(tests.id, testRuns.testId)).where(eq(testRuns.batchId, batchId)).orderBy(asc(testRuns.createdAt), asc(tests.position));
+  return db()
+    .select({ run: testRuns, name: tests.name, wallet: tests.wallet, faults: tests.faults })
+    .from(testRuns)
+    .innerJoin(tests, eq(tests.id, testRuns.testId))
+    .where(eq(testRuns.batchId, batchId))
+    .orderBy(asc(testRuns.createdAt), asc(tests.position));
 }
 
 const ACTIVE = ["queued", "running"];
 
-/** How a run stands: whether it is done, how many of each, and a line per test. */
+/** The changes a status doesn't say by itself. */
+const TOLD: ReadonlySet<Change> = new Set<Change>(["broke", "failing", "bug", "fixed"]);
+
+/** A run as its page reports it: whether it is done, what it comes to in a line, how many of each, and a line per test with what changed since the time before. */
 export async function runView(batchId: string) {
   const rows = await batchRows(batchId);
   const first = rows[0]?.run;
   if (!first) return undefined;
+  const before = await outcomesBefore(
+    db(),
+    batchId,
+    rows.map((r) => r.run.testId),
+    first.createdAt,
+  );
+  const changes = rows.map((r) => changeOf({ status: r.run.status, before: before.get(r.run.testId), bug: r.faults.length > 0 }));
   const n = (status: string) => rows.filter((r) => r.run.status === status).length;
   const going = rows.filter((r) => ACTIVE.includes(r.run.status)).length;
   return {
@@ -153,12 +190,15 @@ export async function runView(batchId: string) {
     /** The deploy it ran against, when that isn't the app's own URL. Such a run doesn't change how the tests stand. */
     against: first.url ?? undefined,
     done: going === 0,
+    summary: headline(countChanges(changes), Boolean(first.url)),
     counts: { total: rows.length, passed: n("passed"), failed: n("failed"), couldntVerify: n("unverified"), stopped: n("stopped"), stillGoing: going },
-    tests: rows.map(({ run, name, wallet }) => ({
+    tests: rows.map(({ run, name, wallet }, i) => ({
       testId: run.testId,
       name,
       wallet: rowWallet({ wallet }),
       status: STATE_LABEL[run.status],
+      /** Against the last result on the app's own URL. */
+      change: TOLD.has(changes[i]!) ? changeLabel(changes[i]!, Boolean(first.url)) : undefined,
       reason: run.status === "passed" ? undefined : run.result?.reason,
       needsRepair: (run.status === "unverified" && run.result?.repairable) || undefined,
       seconds: run.result?.durationMs ? Math.round(run.result.durationMs / 1000) : undefined,

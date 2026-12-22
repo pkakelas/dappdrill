@@ -2,7 +2,6 @@
 
 import { BOT_GUIDE_URL, chainName, DEFAULT_WALLET, WALLET_NAME, WalletProfileId } from "@dappdrill/core";
 import { Globe, Plus, X } from "lucide-react";
-import Link from "next/link";
 import { startTransition, useActionState, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { saveSettingsAction } from "@/actions/apps";
 import { AccountField, type AccountChoice, type FundDefault } from "@/components/account-field";
@@ -51,16 +50,12 @@ export interface SettingsDefaults {
   headerNames: string[];
   storage: string;
   responses: string;
-  schedule: string;
-  verified: boolean;
 }
 
 const MAX_TOOLBAR_CHAINS = 3;
 
 /** Lines up the questions with the sections around them. */
 const SECTION_ROW = "sm:grid-cols-1 sm:gap-3 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-6";
-
-const TIMES = Array.from({ length: 24 }, (_, h) => `${String(h).padStart(2, "0")}:00`);
 
 /** Where the tests run, or why that isn't known yet. */
 function chainsNote(names: string[], adding: boolean, unseen: boolean) {
@@ -261,28 +256,6 @@ export function SettingsForm({ appId, defaults: d, frame, seen, readOnly }: { ap
             </NativeSelect>
           </Field>
           <p className="text-sm text-muted-foreground">What a test approves is sent to the chain the app uses. Pick one of the others for tests that should only look, or for an app that makes an account of whoever signs in.</p>
-        </SettingsSection>
-
-        <SettingsSection id="schedule" title="Daily run" hint="Runs every test once a day and alerts the organization when one stops passing.">
-          <Field label="Time (UTC)">
-            <NativeSelect name="schedule" defaultValue={d.schedule}>
-              <NativeSelectOption value="">Off</NativeSelectOption>
-              {TIMES.map((t) => (
-                <NativeSelectOption key={t} value={t}>
-                  {t}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-          </Field>
-          {!d.verified && (
-            <p className="text-sm text-muted-foreground">
-              Needs the app&apos;s domain verified first, in{" "}
-              <Link href="/organization#domains" className="underline underline-offset-4 hover:text-foreground">
-                Organization settings
-              </Link>
-              .
-            </p>
-          )}
         </SettingsSection>
 
         {/* Remounted after a save, which clears the secret that was just stored. */}

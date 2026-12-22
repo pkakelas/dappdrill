@@ -1,4 +1,5 @@
 import { fingerprint, type SigningReview } from "@dappdrill/core";
+import { CHANGE_LABEL, countChanges, headline, type Change } from "@dappdrill/db";
 
 /** Where something happened. */
 export interface Place {
@@ -26,6 +27,8 @@ export interface Alert {
 }
 
 const MAX_LINES = 6;
+/** A report is read once a day, so it may say more than an alert. */
+const MAX_REPORT_LINES = 15;
 
 /**
  * What makes two signatures the same one, across runs and tests. The review's `fingerprint`
@@ -80,15 +83,34 @@ export function composeAlert(input: { appName: string; regressions: Regression[]
   const { regressions, dangerous = [], against } = input;
   if (regressions.length === 0 && dangerous.length === 0) return null;
   const tests = regressions.length === 1 ? "a test" : `${regressions.length} tests`;
-  const parts = [
-    dangerous.length && (dangerous.length === 1 ? "a new dangerous signature" : `${dangerous.length} new dangerous signatures`),
-    regressions.length && (against ? `${tests} failed on ${against}` : `${tests} stopped passing`),
-  ];
+  const parts = [dangerous.length && (dangerous.length === 1 ? "a new dangerous signature" : `${dangerous.length} new dangerous signatures`), regressions.length && (against ? `${tests} failed on ${against}` : `${tests} stopped passing`)];
   const title = `${input.appName}: ${parts.filter(Boolean).join(", ")}`;
   const lines = [...dangerous.map(dangerousLine), ...regressions.map((r) => `${r.testName}${r.failure ? `: ${r.failure}` : ""}`)];
-  const shown = lines.slice(0, MAX_LINES);
-  if (lines.length > MAX_LINES) shown.push(`and ${lines.length - MAX_LINES} more`);
-  return { title, lines: shown, link: input.link };
+  return { title, lines: capped(lines, MAX_LINES), link: input.link };
+}
+
+function capped(lines: string[], max: number): string[] {
+  return lines.length > max ? [...lines.slice(0, max), `and ${lines.length - max} more`] : lines;
+}
+
+/** What the daily email names, in this order. What passed, as it did before, is only counted. */
+const REPORTED: Change[] = ["broke", "failed", "unverified", "fixed", "failing", "bug", "stopped"];
+
+export interface Reported extends Place {
+  change: Change;
+  /** Why it didn't pass, one plain sentence. */
+  reason?: string;
+}
+
+/** The email after a daily run, sent however it went. A test that failed before too is named without its reason: that was told already. */
+export function composeReport(input: { appName: string; results: Reported[]; dangerous?: DangerousSignature[]; link: string }): Alert {
+  const { results, dangerous = [] } = input;
+  const counts = countChanges(results.map((r) => r.change));
+  const said = headline(counts);
+  const signatures = dangerous.length && (dangerous.length === 1 ? "a new dangerous signature" : `${dangerous.length} new dangerous signatures`);
+  const title = `${input.appName} daily run: ${[signatures, said[0]!.toLowerCase() + said.slice(1)].filter(Boolean).join(", ")}`;
+  const lines = REPORTED.flatMap((change) => results.filter((r) => r.change === change).map((r) => `${CHANGE_LABEL[change]}: ${r.testName}${r.reason && (change === "broke" || change === "failed" || change === "unverified") ? `. ${r.reason}` : ""}`));
+  return { title, lines: [...capped([...dangerous.map(dangerousLine), ...lines], MAX_REPORT_LINES), `${counts.passed + counts.fixed} of ${results.length} passed`], link: input.link };
 }
 
 export function alertText(alert: Alert): string {

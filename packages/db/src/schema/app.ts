@@ -45,6 +45,12 @@ export const integrations = pgTable(
 
 // ---------------------------------------------------------------- apps
 
+/** every: a report after each daily run. broke: only when a test stopped passing (or asked for a new dangerous signature). */
+export interface DailyEmail {
+  to: string[];
+  when: "every" | "broke";
+}
+
 export interface AppSettings {
   /** The first is the name the DappDrill wallet goes by in the app's wallet list (`DrillTarget.wallets`). */
   wallets: WalletProfileId[];
@@ -64,6 +70,8 @@ export interface AppSettings {
   fund?: DrillTarget["fund"];
   /** How to get funds for testing ("needs test USDC", "mint at 0x..."). Never a private key: this isn't encrypted. */
   funding?: string;
+  /** Who hears by email how the daily run went. Missing: nobody but whoever the organization's own alerts reach. */
+  dailyEmail?: DailyEmail;
   /** localStorage set on the app's origin before it loads (a test mode, a feature flag). */
   storage?: Record<string, string>;
   /** Requests answered with a fixed body (a version check, a backend the tests shouldn't depend on). */

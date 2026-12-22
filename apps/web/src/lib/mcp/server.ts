@@ -22,7 +22,7 @@ const INSTRUCTIONS = `DappDrill tests web3 dApp frontends: each test is a flat l
 
 After changing an app's frontend: list_apps to find the app, run_tests (with the URL of your deploy when it isn't the app's own), then get_run with waitSeconds until done is true. For a test that didn't pass, get_result says which line it stopped on, what was found there and what the page read.
 
-- Failed: the app did something the test doesn't expect. Look at your change first.
+- Failed: the app did something the test doesn't expect. Look at your change first, above all where change is "Stopped passing" or "Fails here, passes on your app".
 - Couldn't verify with needsRepair: the page changed so that the recorded steps no longer fit (a renamed button, a moved field). If the change was meant, repair_tests writes the test again; if not, it is a regression.
 - bugFound on a test: it was kept because it fails on a fault of the app, and passes once that is fixed.
 
@@ -108,7 +108,8 @@ function serverFor(userId: string): McpServer {
     "get_run",
     {
       title: "Read a run",
-      description: "How a run stands: whether it is done, and each test's outcome with the reason where it didn't pass. get_result has one test's lines.",
+      description:
+        "How a run stands: whether it is done, what it comes to in a line (summary), and each test's outcome with the reason where it didn't pass and what changed since its last result on the app's own URL (Stopped passing, Still failing, Known bugs, Passing again; on another deploy, Fails here, passes on your app). get_result has one test's lines.",
       inputSchema: z.object({ runId: z.string(), waitSeconds: Wait }),
       annotations: READS,
     },

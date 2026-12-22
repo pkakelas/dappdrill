@@ -39,10 +39,12 @@ export async function runTestsAction(appId: string, testIds: string[]): Promise<
   refresh(appId);
 }
 
+/** Runs every test and opens the run, which becomes its report as the results come in. */
 export async function runAllAction(appId: string): Promise<void> {
   await requireApp(appId);
-  await startRun(appId, await allTestIds(appId));
+  const batchId = await startRun(appId, await allTestIds(appId));
   refresh(appId);
+  if (batchId) redirect(`/apps/${appId}/runs/${batchId}`);
 }
 
 /**

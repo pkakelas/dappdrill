@@ -5,6 +5,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { makeTestsAction } from "@/actions/tests";
 import { AutoRefresh } from "@/components/auto-refresh";
+import { DailyRunFact } from "@/components/daily-run";
 import { SubmitButton } from "@/components/submit-button";
 import { Button } from "@/components/ui/button";
 import { AddTest } from "@/components/tests/add-test";
@@ -151,6 +152,7 @@ export default async function AppPage({ params, searchParams }: { params: Promis
           chainUnseen={chainUnseen}
           account={account}
           lastRun={lastRun && timeAgo(lastRun)}
+          daily={tests.length > 0 && <DailyRunFact appId={appId} time={app.scheduleTime} email={app.settings.dailyEmail} me={user.email} canEdit={manage} />}
           action={(tests.length > 0 || (make && !halted)) && <AppActions appId={appId} appUrl={app.url} tests={tests.length} families={originals} running={activeIds.length > 0} making={Boolean(making)} canMake={manage} />}
         />
 

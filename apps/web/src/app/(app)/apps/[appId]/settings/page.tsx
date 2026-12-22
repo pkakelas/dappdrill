@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Fragment } from "react";
 import { deleteAppAction, removeNoteAction } from "@/actions/apps";
 import { ConfirmButton } from "@/components/confirm-button";
+import { DailyRunForm } from "@/components/daily-run";
 import { SettingsForm } from "@/components/settings-form";
 import { ShowAll } from "@/components/show-all";
 import { SubmitButton } from "@/components/submit-button";
@@ -14,7 +15,6 @@ import { SetupEditor } from "@/components/tests/lines-editor";
 import { PageHeader, SettingsSection } from "@/components/ui";
 import { buttonVariants } from "@/components/ui/button";
 import { artifactUrl } from "@/lib/artifacts";
-import { isHostVerified } from "@/lib/domains";
 import { timeAgo } from "@/lib/format";
 import { ownerHints } from "@/lib/hints";
 import { isCode } from "@/lib/lines";
@@ -25,10 +25,9 @@ export const metadata: Metadata = { title: "Settings" };
 
 export default async function SettingsPage({ params }: { params: Promise<{ appId: string }> }) {
   const { appId } = await params;
-  const { app, role } = await requireApp(appId);
+  const { app, user, role } = await requireApp(appId);
   const manage = can(role, "apps.manage");
-  const [verified, [seen], rows] = await Promise.all([
-    isHostVerified(app.organizationId, app.host),
+  const [[seen], rows] = await Promise.all([
     db()
       .select({ id: makes.id, status: makes.status, state: makes.state, finishedAt: makes.finishedAt, createdAt: makes.createdAt })
       .from(makes)
@@ -79,12 +78,14 @@ export default async function SettingsPage({ params }: { params: Promise<{ appId
             .map(([k, v]) => `${k}=${v}`)
             .join("\n"),
           responses: (app.settings.responses ?? []).map(formatFixedResponse).join("\n"),
-          schedule: app.scheduleTime ?? "",
-          verified,
         }}
         frame={frame}
         seen={!seen ? "Not opened yet" : making ? "Generating tests now" : `Last opened ${timeAgo(seen.finishedAt ?? seen.createdAt)}`}
       />
+
+      <SettingsSection id="schedule" title="Daily run" hint={app.scheduleTime ? "Every test runs once a day by itself." : "Off. Turned on, every test runs once a day by itself."}>
+        <DailyRunForm key={app.scheduleTime ?? "off"} appId={app.id} time={app.scheduleTime} email={app.settings.dailyEmail} me={user.email} readOnly={!manage} />
+      </SettingsSection>
 
       {/* The app page links here as #setup. */}
       {/* Once tests run with other wallets too, each setup says which wallet it is for. */}

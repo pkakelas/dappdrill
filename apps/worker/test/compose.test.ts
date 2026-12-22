@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SigningReview } from "@dappdrill/core";
-import { alertText, composeAlert, newDangerous, signatureKey, slackPayload } from "../src/notify/compose.js";
+import { alertText, composeAlert, composeReport, newDangerous, signatureKey, slackPayload } from "../src/notify/compose.js";
 
 const link = "https://dappdrill.test/apps/app_1";
 
@@ -43,10 +43,7 @@ describe("composeAlert", () => {
       link,
     })!;
     expect(alert.title).toBe("Harbor: 2 tests stopped passing");
-    expect(alert.lines).toEqual([
-      "Withdraw everything: The Withdraw button stays disabled.",
-      "Deposit USDC: The spinner never stops.",
-    ]);
+    expect(alert.lines).toEqual(["Withdraw everything: The Withdraw button stays disabled.", "Deposit USDC: The spinner never stops."]);
     expect(alertText(alert)).toContain(link);
   });
 
@@ -84,6 +81,47 @@ describe("composeAlert", () => {
     expect(alert.title).toBe("Harbor: a new dangerous signature, 9 tests stopped passing");
     expect(alert.lines[0]).toMatch(/^Dangerous signature in/);
     expect(alert.lines.at(-1)).toBe("and 4 more");
+  });
+});
+
+describe("composeReport", () => {
+  it("is sent for a clean run too", () => {
+    const mail = composeReport({
+      appName: "Harbor",
+      results: [
+        { testName: "Deposit USDC", change: "passed" },
+        { testName: "Withdraw", change: "passed" },
+      ],
+      link,
+    });
+    expect(mail).toEqual({ title: "Harbor daily run: all 2 tests passed", lines: ["2 of 2 passed"], link });
+  });
+
+  it("names what is new first with its reason, and what was wrong already without", () => {
+    const mail = composeReport({
+      appName: "Harbor",
+      results: [
+        { testName: "Claim", change: "failing", reason: "The old reason." },
+        { testName: "Swap", change: "fixed" },
+        { testName: "Deposit USDC", change: "broke", reason: "The spinner never stops." },
+        { testName: "Withdraw", change: "passed" },
+      ],
+      link,
+    });
+    expect(mail.title).toBe("Harbor daily run: 1 test stopped passing");
+    expect(mail.lines).toEqual(["Stopped passing: Deposit USDC. The spinner never stops.", "Passing again: Swap", "Still failing: Claim", "2 of 4 passed"]);
+  });
+
+  it("caps the lines and keeps the count", () => {
+    const mail = composeReport({ appName: "Harbor", results: Array.from({ length: 20 }, (_, i) => ({ testName: `Test ${i}`, change: "broke" as const })), link });
+    expect(mail.lines).toHaveLength(17);
+    expect(mail.lines.slice(-2)).toEqual(["and 5 more", "0 of 20 passed"]);
+  });
+
+  it("puts a new dangerous signature first", () => {
+    const mail = composeReport({ appName: "Harbor", results: [{ testName: "Claim rewards", change: "passed" }], dangerous: newDangerous([inClaim([review()])], new Set()), link });
+    expect(mail.title).toBe("Harbor daily run: a new dangerous signature, the test passed");
+    expect(mail.lines[0]).toMatch(/^Dangerous signature in/);
   });
 });
 

@@ -9,6 +9,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { z } from "zod";
 import type { ActionResult } from "@/lib/action-result";
 import { hostOf } from "@/lib/domains";
+import { Emails } from "@/lib/emails";
 import { NO_PAYER, readFund } from "@/lib/funds";
 import { withOwnerHints } from "@/lib/hints";
 import { startMake } from "@/lib/make";
@@ -244,9 +245,6 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     responses.push(r);
   }
 
-  const schedule = String(form.get("schedule") ?? "");
-  if (schedule && !/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) return { error: "Pick a time for the daily run." };
-
   const signing = Signing.safeParse(form.get("signing") ?? app.suite.signing);
   if (!signing.success) return { error: "Choose what the test wallet may sign." };
 
@@ -263,9 +261,9 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
     url: url.data,
     host: hostOf(url.data),
     chains: now.chains.filter((c) => !dropped.includes(c.rpcUrl)),
-    settings: { ...settings, testWith: now.settings.testWith }, // changed by setTestWith below, which needs what it was
+    // testWith is changed by setTestWith below, which needs what it was; the daily run is saved on its own.
+    settings: { ...settings, testWith: now.settings.testWith, dailyEmail: now.settings.dailyEmail },
     suite: { ...now.suite, notes: withOwnerHints(now.suite.notes, hints), signing: signing.data },
-    scheduleTime: schedule || null,
     ...key,
     ...(headers ? { accessHeadersEnc: headers.enc, accessHeaderNames: headers.names } : {}),
   }));
@@ -274,6 +272,34 @@ export async function saveSettingsAction(_prev: ActionResult, form: FormData): P
   const copied = made.length ? ` ${plural(made.length, "test")} copied to run with ${listNames([...new Set(made.map((t) => t.wallet!))])}. ${made.length === 1 ? "It runs" : "They run"} in the next run.` : "";
   const removed = deleted ? ` ${plural(deleted, "copy", "copies")} deleted.` : "";
   return { ok: `Saved.${copied}${removed}` };
+}
+
+const DailyRun = z.object({
+  time: z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Pick a time for the daily run.")
+    .nullable(),
+  /** Empty when nobody is emailed. */
+  to: z.string().max(2000),
+  when: z.enum(["every", "broke"]),
+});
+
+/** When every test runs by itself and who is emailed how it went. Turning it off keeps who that was, for turning it on again. */
+export async function saveDailyRunAction(appId: string, input: z.input<typeof DailyRun>): Promise<{ error?: string; ok?: string }> {
+  const { role } = await requireApp(appId);
+  if (!can(role, "apps.manage")) return { error: denied("apps.manage") };
+  const daily = DailyRun.safeParse(input);
+  if (!daily.success) return { error: daily.error.issues[0]?.message };
+  const { time, to, when } = daily.data;
+  if (time === null) {
+    await updateApp(db(), appId, () => ({ scheduleTime: null }));
+  } else {
+    const list = to.trim() ? Emails.safeParse(to) : undefined;
+    if (list && !list.success) return { error: list.error.issues[0]?.message };
+    await updateApp(db(), appId, (now) => ({ scheduleTime: time, settings: { ...now.settings, dailyEmail: { to: list?.data ?? [], when } } }));
+  }
+  revalidatePath(`/apps/${appId}`, "layout");
+  return { ok: time ? "Saved." : "The daily run is off." };
 }
 
 /** "Rabby", "Rabby and Trust Wallet". */
